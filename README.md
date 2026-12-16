@@ -1,0 +1,92 @@
+# 钢4输入法修复
+
+《钢铁雄心4》（Hearts of Iron IV）输入法候选框修复项目。
+
+作者：**海藻怡**
+
+原版游戏中文输入时“能用，但不显示”，打字只能盲猜。本插件由 `version.dll` 代理加载器自动载入，只做一件事：在 `hoi4.exe` 进程内设置 `SDL_IME_SHOW_UI=1`，让游戏内置的 SDL2 显示系统输入法候选窗。
+
+## 实际效果
+
+- 完全修复输入法不能显示的问题；
+- 全屏、窗口无边框、窗口化均可使用；
+- 微软输入法可用；
+- 第三方输入法可用（实测仅搜狗）；
+- 切换输入法窗口可看见。
+
+## 注意事项
+
+- 输入法的广告、其他软件的弹窗可能也会显示。
+
+## 已知问题
+
+- `hoi4.exe` 不能使用全屏优化，会导致游戏无法读取游戏目录里的 `version.dll`。
+- 游戏内就算不是文字输入框，使用输入法按键也会弹出输入法。
+
+## 原理
+
+《钢铁雄心4》使用静态链接的 SDL2，exe 内包含 `SDL_IME_SHOW_UI` 提示项，且默认关闭。关闭时 SDL2 只把组字/上屏文字送进游戏，不显示系统输入法 UI，于是出现“能盲打但看不到候选框”。
+
+本项目的 `hoi4_ime_ui.dll` 在 `DllMain` 的 `DLL_PROCESS_ATTACH` 阶段调用：
+
+```c
+SetEnvironmentVariableW(L"SDL_IME_SHOW_UI", L"1");
+```
+
+`version.dll` 会在游戏启动早期自动加载 `<游戏目录>\plugins\*.dll`，早于 SDL 读取 hint，因此该设置只对当前 `hoi4.exe` 进程生效，不修改注册表，也不影响其他程序。
+
+详见 [docs/TECHNICAL.md](docs/TECHNICAL.md)。
+
+## 目录结构
+
+```text
+钢4输入法修复/
+├─ README.md                      项目说明
+├─ LICENSE                        MIT 许可证（本项目原创部分）
+├─ THIRD_PARTY_NOTICES.md         第三方文件 version.dll 声明
+├─ docs/
+│  └─ TECHNICAL.md                技术原理
+├─ src/
+│  └─ hoi4_ime_ui.c               插件源码（无 CRT 极简 DLL）
+└─ release/
+   ├─ version.dll                 第三方 DLL 代理加载器（来自钢4性能插件模组）
+   ├─ README.txt                  发布包使用说明
+   └─ plugins/
+      └─ hoi4_ime_ui.dll          编译好的插件
+```
+
+## 安装
+
+把 `release/` 里的内容按原目录结构复制到游戏根目录（与 `hoi4.exe` 同级）：
+
+```text
+<游戏目录>\
+├─ hoi4.exe
+├─ version.dll
+└─ plugins\
+   └─ hoi4_ime_ui.dll
+```
+
+说明：
+
+- `version.dll` 是透明 DLL 代理加载器，会枚举并加载 `<游戏目录>\plugins\*.dll`。
+- `version.dll` 来源于「钢4性能插件」模组，仅借用并原样分发其 DLL 代理加载特性，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+- 如果已经安装了「钢4性能插件」，保留其 `version.dll` 与 `hoi4_perf_accel.dll`，把 `hoi4_ime_ui.dll` 放进同一个 `plugins` 目录即可共存，无需重复覆盖 `version.dll`。
+
+## 编译
+
+源码为纯 C，无 CRT 依赖（只导入 `KERNEL32.dll` 的 `DisableThreadLibraryCalls` 和 `SetEnvironmentVariableW`），可用 zig 交叉编译：
+
+```bash
+zig cc -target x86_64-windows-gnu -shared -O2 -nostdlib \
+  -Wl,--entry,DllMainCRTStartup -lkernel32 \
+  -o hoi4_ime_ui.dll src/hoi4_ime_ui.c
+```
+
+## 第三方文件声明
+
+`release/version.dll` 并非本项目原创，来源于《钢铁雄心4》「钢4性能插件」模组（HOI4 性能加速插件 / `hoi4_perf_accel`），本项目仅借鉴并原样分发其 DLL 代理加载特性；该文件不适用 MIT License。除 `version.dll` 外，本仓库其余源码、文档与 `hoi4_ime_ui.dll` 均为本项目原创。
+
+## 许可证
+
+本项目原创部分以 [MIT License](LICENSE) 开源；第三方文件 `version.dll` 不在 MIT 许可范围内。
