@@ -1,0 +1,99 @@
+<p align="right">
+[简体中文](README.md) | [English](README.en.md) | **日本語** | [한국어](README.ko.md)
+</p>
+
+# HOI4 IME 候補ウィンドウ修正
+
+『Hearts of Iron IV』（HOI4）の入力メソッドエディタ（IME）候補ウィンドウ修正プロジェクトです。
+
+作者：**海藻怡 (Haizaoyi)**
+
+オリジナル版ゲームで中国語入力をすると、「入力はできるのに候補ウィンドウが表示されない」状態になり、ブラインドタッチするしかありません。本プラグインは `version.dll` のプロキシローダーによって自動的に読み込まれ、行うことはただ一つ、`hoi4.exe` プロセス内で `SDL_IME_SHOW_UI=1` を設定し、ゲームに内蔵された SDL2 にシステム IME の候補ウィンドウを表示させることです。
+
+## 実際の効果
+
+- IME 候補ウィンドウが表示されない問題を完全に修正；
+- フルスクリーン、枠なしウィンドウ、ウィンドウモードのすべてで使用可能；
+- Microsoft IME（拼音）が使用可能；
+- サードパーティ製 IME が使用可能（実測では搜狗/Sogou のみ）；
+- IME を切り替えるときにウィンドウが見える。
+
+## 注意事項
+
+- IME の広告や他ソフトのポップアップも表示される場合があります（システム IME 側の表示であり、ゲーム自体のものではありません）。
+
+## 既知の問題
+
+- `hoi4.exe` は Windows のフルスクリーン最適化を使用できません。使用すると、ゲームがインストールフォルダ内の `version.dll` を読み込めなくなります。
+- ゲーム内でテキスト入力欄でなくても、IME キーを押すと IME ウィンドウがポップアップします。
+
+## 仕組み
+
+『Hearts of Iron IV』は静的リンクされた SDL2 を使用しており、exe 内に `SDL_IME_SHOW_UI` ヒントが含まれていますが、デフォルトでは無効になっています。無効の場合、SDL2 は組み立て/確定したテキストだけをゲームに送り、システム IME の UI を表示しないため、「ブラインドタッチはできるが候補ウィンドウが見えない」状態になります。
+
+本プロジェクトの `hoi4_ime_ui.dll` は `DllMain` の `DLL_PROCESS_ATTACH` 段階で次を呼び出します：
+
+```c
+SetEnvironmentVariableW(L"SDL_IME_SHOW_UI", L"1");
+```
+
+`version.dll` はゲーム起動のごく早い段階で `<ゲームフォルダ>\plugins\*.dll` を自動読み込みし、SDL がヒントを読み取るより前に動作します。そのため、この設定は現在の `hoi4.exe` プロセスにのみ適用され、レジストリを変更せず、他のプログラムにも影響しません。
+
+詳細は [docs/TECHNICAL.md](docs/TECHNICAL.md) を参照してください。
+
+## ディレクトリ構成
+
+```text
+hoi4-ime-fix/
+├─ README.md                      プロジェクト説明（中国語、デフォルト）
+├─ README.en.md                   英語版
+├─ README.ja.md                   このファイル（日本語）
+├─ README.ko.md                   韓国語版
+├─ LICENSE                        MIT ライセンス（本プロジェクトのオリジナル部分）
+├─ THIRD_PARTY_NOTICES.md         version.dll のサードパーティ声明
+├─ docs/
+│  └─ TECHNICAL.md                技術詳細
+├─ src/
+│  └─ hoi4_ime_ui.c               プラグインソース（CRT 非依存の最小 DLL）
+└─ release/
+   ├─ version.dll                 サードパーティ DLL プロキシローダー（鋼4性能プラグイン MOD 由来）
+   ├─ README.txt                  リリースパッケージの使い方
+   └─ plugins/
+      └─ hoi4_ime_ui.dll          ビルド済みプラグイン
+```
+
+## インストール
+
+`release/` の中身を元のディレクトリ構造のままゲームのルートフォルダ（`hoi4.exe` と同じ階層）にコピーします：
+
+```text
+<ゲームフォルダ>\
+├─ hoi4.exe
+├─ version.dll
+└─ plugins\
+   └─ hoi4_ime_ui.dll
+```
+
+説明：
+
+- `version.dll` は透過的な DLL プロキシローダーで、`<ゲームフォルダ>\plugins\*.dll` を列挙して読み込みます。
+- `version.dll` は「钢4性能插件」（HOI4 性能プラグイン）MOD 由来で、DLL プロキシローダーの機能のみを借用してそのまま再配布しています。詳細は [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) を参照してください。
+- すでに「钢4性能插件」MOD を導入している場合は、その `version.dll` と `hoi4_perf_accel.dll` を残し、`hoi4_ime_ui.dll` を同じ `plugins` フォルダに入れるだけで共存できます。`version.dll` を上書きする必要はありません。
+
+## ビルド
+
+ソースは純粋な C で CRT 依存がなく（`KERNEL32.dll` の `DisableThreadLibraryCalls` と `SetEnvironmentVariableW` のみインポート）、zig でクロスコンパイルできます：
+
+```bash
+zig cc -target x86_64-windows-gnu -shared -O2 -nostdlib \
+  -Wl,--entry,DllMainCRTStartup -lkernel32 \
+  -o hoi4_ime_ui.dll src/hoi4_ime_ui.c
+```
+
+## サードパーティファイルの声明
+
+`release/version.dll` は本プロジェクトのオリジナルではなく、『Hearts of Iron IV』の「钢4性能插件」MOD（HOI4 性能加速プラグイン / `hoi4_perf_accel`）由来です。本プロジェクトはその DLL プロキシローダー機能を借用してそのまま再配布しているだけで、このファイルには MIT License は適用されません。`version.dll` 以外の本リポジトリのソースコード、ドキュメント、`hoi4_ime_ui.dll` はすべて本プロジェクトのオリジナルです。
+
+## ライセンス
+
+本プロジェクトのオリジナル部分は [MIT License](LICENSE) で公開されています。サードパーティ製の `version.dll` は MIT の対象外です。
