@@ -1,5 +1,5 @@
 <p align="right">
-[简体中文](README.md) | [English](README.en.md) | **日本語** | [한국어](README.ko.md)
+<a href="README.md">简体中文</a> | <a href="README.en.md">English</a> | <strong>日本語</strong> | <a href="README.ko.md">한국어</a>
 </p>
 
 # HOI4 IME 候補ウィンドウ修正
