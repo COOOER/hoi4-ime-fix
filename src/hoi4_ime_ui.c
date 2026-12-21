@@ -7,7 +7,7 @@
  * 功能：
  *   1. 在当前 hoi4.exe 进程环境块中设置 SDL_IME_SHOW_UI=1；
  *   2. 回读确认变量已写入当前进程；
- *   3. 写自检日志到 <游戏目录>\plugins\输入法修复 log\hoi4_ime_ui.log；
+ *   3. 写自检日志到 <游戏目录>\plugins\hoi4_ime_ui_log\hoi4_ime_ui.log；
  *   4. 导出 Hoi4Plugin_GetStatus 供插件状态（hoi4_plugin_doctor）直接读取真实状态。
  *
  * 不修改磁盘上的用户/系统环境变量，不影响其他程序。
@@ -47,7 +47,7 @@ __declspec(dllimport) DWORD GetLastError(void);
 #define FILE_ATTRIBUTE_NORMAL 0x80u
 
 #define ENV_NAME L"SDL_IME_SHOW_UI"
-#define LOG_DIR_NAME L"输入法修复 log"
+#define LOG_DIR_NAME L"hoi4_ime_ui_log"
 #define LOG_FILE_NAME L"hoi4_ime_ui.log"
 
 static int g_loaded = 0;
@@ -226,7 +226,7 @@ static void init_check(HINSTANCE hinst)
         g_verify_ok = (after_len == 1 && g_after[0] == L'1') ? 1 : 0;
     }
 
-    /* 4) 日志目录：<DLL 所在目录>\输入法修复 log\hoi4_ime_ui.log */
+    /* 4) 日志目录：<DLL 所在目录>\hoi4_ime_ui_log\hoi4_ime_ui.log */
     g_log_dir[0] = 0;
     g_log_path[0] = 0;
     if (g_dll_path[0]) {

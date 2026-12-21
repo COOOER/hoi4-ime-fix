@@ -48,7 +48,7 @@ See [docs/TECHNICAL.md](docs/TECHNICAL.md) for details.
 The plugin creates the following directory and writes a log after loading:
 
 ```text
-<game directory>\plugins\输入法修复 log\hoi4_ime_ui.log
+<game directory>\plugins\hoi4_ime_ui_log\hoi4_ime_ui.log
 ```
 
 The log is UTF-8 with BOM and is overwritten on every startup. It records `loaded=1`, the process PID, the DLL path, `SDL_IME_SHOW_UI` before/after values, `set=OK/FAIL`, `verify=OK/FAIL`, and `status=OK/FAIL`.
@@ -94,7 +94,7 @@ Notes:
 - `version.dll` is a transparent DLL proxy loader that enumerates and loads `<game directory>\plugins\*.dll`.
 - `version.dll` comes from the "钢4性能插件" (HOI4 Performance Plugin) mod. It is borrowed and redistributed as-is solely for its DLL proxy loading feature; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - If you already have the "钢4性能插件" mod installed, keep its `version.dll` and `hoi4_perf_accel.dll`, and simply place `hoi4_ime_ui.dll` in the same `plugins` folder — the two coexist. There is no need to overwrite `version.dll`.
-- The `plugins\输入法修复 log` folder is created automatically at startup;
+- The `plugins\hoi4_ime_ui_log` folder is created automatically at startup;
 - With `hoi4_plugin_doctor.dll` installed, it reads the exported `Hoi4Plugin_GetStatus` function and shows `输入法修复已加载，SDL_IME_SHOW_UI=1 已应用到当前钢4进程`.
 
 ## Building
@@ -110,7 +110,8 @@ zig cc -target x86_64-windows-gnu -shared -O2 -nostdlib \
 ## Version notes
 
 - The old release (tag `钢4输入法修复`) remains available; it only sets the environment variable, without a self-check log or status export;
-- This release adds the self-check log and `Hoi4Plugin_GetStatus` export.
+- v1.1.0 adds the self-check log and `Hoi4Plugin_GetStatus` export;
+- v1.1.1 renames the self-check log folder from `输入法修复 log` to `hoi4_ime_ui_log`.
 
 ## Third-party file notice
 

@@ -18,7 +18,7 @@
 
 【自检日志】
 游戏启动后会自动创建目录并写入：
-  plugins\输入法修复 log\hoi4_ime_ui.log
+  plugins\hoi4_ime_ui_log\hoi4_ime_ui.log
 日志记录插件是否加载、SDL_IME_SHOW_UI 设置前后值和回读结果。
 每次启动覆盖写入，只保留最近一次结果。
 

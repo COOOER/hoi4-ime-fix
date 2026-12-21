@@ -48,7 +48,7 @@ SetEnvironmentVariableW(L"SDL_IME_SHOW_UI", L"1");
 プラグインは読み込み後に次のフォルダを作成し、ログを書き込みます：
 
 ```text
-<ゲームフォルダ>\plugins\输入法修复 log\hoi4_ime_ui.log
+<ゲームフォルダ>\plugins\hoi4_ime_ui_log\hoi4_ime_ui.log
 ```
 
 ログは UTF-8（BOM 付き）で、起動のたびに上書きされます。`loaded=1`、PID、DLL パス、`SDL_IME_SHOW_UI` の設定前後の値、`set=OK/FAIL`、`verify=OK/FAIL`、`status=OK/FAIL` を記録します。
@@ -94,7 +94,7 @@ hoi4-ime-fix/
 - `version.dll` は透過的な DLL プロキシローダーで、`<ゲームフォルダ>\plugins\*.dll` を列挙して読み込みます。
 - `version.dll` は「钢4性能插件」（HOI4 性能プラグイン）MOD 由来で、DLL プロキシローダーの機能のみを借用してそのまま再配布しています。詳細は [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) を参照してください。
 - すでに「钢4性能插件」MOD を導入している場合は、その `version.dll` と `hoi4_perf_accel.dll` を残し、`hoi4_ime_ui.dll` を同じ `plugins` フォルダに入れるだけで共存できます。`version.dll` を上書きする必要はありません。
-- `plugins\输入法修复 log` フォルダは起動時に自動で作成されます；
+- `plugins\hoi4_ime_ui_log` フォルダは起動時に自動で作成されます；
 - `hoi4_plugin_doctor.dll` が導入されている場合、エクスポート関数 `Hoi4Plugin_GetStatus` を読み取り、実際の状態を表示します。
 
 ## ビルド
@@ -110,7 +110,8 @@ zig cc -target x86_64-windows-gnu -shared -O2 -nostdlib \
 ## バージョン説明
 
 - 旧リリース（タグ `钢4输入法修复`）は引き続き利用可能です。環境変数のみを設定し、自己診断ログや状態エクスポートはありません；
-- 本リリースでは自己診断ログと `Hoi4Plugin_GetStatus` エクスポートを追加しました。
+- v1.1.0 で自己診断ログと `Hoi4Plugin_GetStatus` エクスポートを追加しました；
+- v1.1.1 で自己診断ログフォルダを `输入法修复 log` から `hoi4_ime_ui_log` に変更しました。
 
 ## サードパーティファイルの声明
 

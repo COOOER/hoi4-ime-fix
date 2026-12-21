@@ -49,7 +49,7 @@
 插件加载成功后会创建以下日志目录并写入日志：
 
 ```text
-<游戏目录>\plugins\输入法修复 log\hoi4_ime_ui.log
+<游戏目录>\plugins\hoi4_ime_ui_log\hoi4_ime_ui.log
 ```
 
 日志为 UTF-8（带 BOM），记录内容示例：
@@ -59,7 +59,7 @@
 loaded=1
 pid=17636
 dll=C:\SteamLibrary\steamapps\common\Hearts of Iron IV\plugins\hoi4_ime_ui.dll
-log=C:\SteamLibrary\steamapps\common\Hearts of Iron IV\plugins\输入法修复 log\hoi4_ime_ui.log
+log=C:\SteamLibrary\steamapps\common\Hearts of Iron IV\plugins\hoi4_ime_ui_log\hoi4_ime_ui.log
 variable=SDL_IME_SHOW_UI
 before=(未设置)
 set=OK
@@ -109,7 +109,7 @@ status=OK
 - `version.dll` 是透明 DLL 代理加载器，会枚举并加载 `<游戏目录>\plugins\*.dll`。
 - `version.dll` 来源于「钢4性能插件」模组，仅借用并原样分发其 DLL 代理加载特性，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 - 如果已经安装了「钢4性能插件」，保留其 `version.dll` 与 `hoi4_perf_accel.dll`，把 `hoi4_ime_ui.dll` 放进同一个 `plugins` 目录即可共存，无需重复覆盖 `version.dll`。
-- `plugins\输入法修复 log` 目录由插件在启动时自动创建，无需手动建立。
+- `plugins\hoi4_ime_ui_log` 目录由插件在启动时自动创建，无需手动建立。
 - 如使用 `hoi4_plugin_doctor.dll`（插件状态），它会通过导出接口读取真实状态，并显示“输入法修复已加载，SDL_IME_SHOW_UI=1 已应用到当前钢4进程”。
 
 ## 编译
@@ -125,7 +125,8 @@ zig cc -target x86_64-windows-gnu -shared -O2 -nostdlib \
 ## 版本说明
 
 - 旧版发行（标签 `钢4输入法修复`）继续保留，仅设置环境变量，不写自检日志，也不导出状态接口；
-- 当前版本新增自检日志与 `Hoi4Plugin_GetStatus` 导出接口。
+- v1.1.0 新增自检日志与 `Hoi4Plugin_GetStatus` 导出接口；
+- v1.1.1 将自检日志目录由 `输入法修复 log` 改为 `hoi4_ime_ui_log`。
 
 ## 第三方文件声明
 

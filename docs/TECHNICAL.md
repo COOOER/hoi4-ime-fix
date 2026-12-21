@@ -14,17 +14,17 @@
 1. `version.dll`（第三方代理加载器）在游戏启动早期枚举 `<游戏目录>\plugins\*.dll` 并 `LoadLibrary` 本插件；
 2. 本插件在 `DllMain(DLL_PROCESS_ATTACH)` 中调用 `SetEnvironmentVariableW(L"SDL_IME_SHOW_UI", L"1")`；
 3. 立即调用 `GetEnvironmentVariableW` 回读，确认当前进程环境块中的值为 `1`；
-4. 在 `<游戏目录>\plugins\输入法修复 log\hoi4_ime_ui.log` 写入自检日志（UTF-8 带 BOM，覆盖写入）；
+4. 在 `<游戏目录>\plugins\hoi4_ime_ui_log\hoi4_ime_ui.log` 写入自检日志（UTF-8 带 BOM，覆盖写入）；
 5. 导出 `Hoi4Plugin_GetStatus`，供 `hoi4_plugin_doctor.dll`（插件状态）直接调用。
 
 该环境变量只修改当前 `hoi4.exe` 进程的环境块，随后 SDL2 初始化时读取 hint 得到 `1`，恢复显示系统输入法 UI。不写注册表、不修改系统/用户环境变量，不影响其他 SDL2 程序，也不修改游戏文件。
 
 ## 自检日志
 
-日志路径固定为 `<DLL 所在目录>\输入法修复 log\hoi4_ime_ui.log`，即：
+日志路径固定为 `<DLL 所在目录>\hoi4_ime_ui_log\hoi4_ime_ui.log`，即：
 
 ```text
-<游戏目录>\plugins\输入法修复 log\hoi4_ime_ui.log
+<游戏目录>\plugins\hoi4_ime_ui_log\hoi4_ime_ui.log
 ```
 
 日志字段：
