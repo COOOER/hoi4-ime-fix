@@ -18,8 +18,9 @@ set_target_properties(hoi4_ime_ui PROPERTIES
 )
 
 target_link_libraries(hoi4_ime_ui PRIVATE kernel32)
-
-if(NOT MSVC)
+if(MSVC)
+    target_compile_options(hoi4_ime_ui PRIVATE "/GS-")
+else()
     target_compile_options(hoi4_ime_ui PRIVATE "-fno-builtin")
 endif()
 
