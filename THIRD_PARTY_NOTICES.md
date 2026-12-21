@@ -1,10 +1,7 @@
 # 第三方文件声明 / Third-Party Notices
 
-## `release/version.dll`
+## `version.dll`
 
-- **来源**：《钢铁雄心4》**钢4性能插件**模组（HOI4 性能加速插件 / `hoi4_perf_accel`）。
-- **用途**：本项目仅借鉴其 `version.dll` DLL 代理加载特性——该文件作为系统 `version.dll` 的透明代理被游戏加载，并在启动时枚举、加载 `<游戏目录>\plugins\*.dll`，从而自动载入本项目插件 `plugins\hoi4_ime_ui.dll`。
-- **修改情况**：原样分发，未做修改。
-- **文件信息**：PE32+ x64 DLL，140,288 字节，SHA256 `8a450eee6cc76a43848689f18a22abfdfccc53d0bd2f5aa7cfe6e2122e1784f0`。
-- **权利归属**：该文件的著作权及相关权利归钢4性能插件模组原作者所有，**不适用**本项目的 MIT License。
-- **备注**：如原作者认为本仓库分发不妥，请联系删除或替换为自写的代理加载器；本项目其余文件（`hoi4_ime_ui.c`、`hoi4_ime_ui.dll`、文档等）均为「海藻怡」原创。
+本项目发行工作流从 [HOI4-Perf-Accelerator v1.2.3 官方发行包](https://github.com/nsYW/HOI4-Perf-Accelerator/releases/download/v1.2.3/HOI4-Perf-Accelerator-win64.zip) 获取 `version.dll`，并随本项目发行 ZIP 一起提供；本仓库源码不保存该二进制。
+
+代理加载器源码来自 [`nsYW/engine_core`](https://github.com/nsYW/engine_core)，可从 [HOI4-Perf-Accelerator v1.2.3 的 engine_core 子模块](https://github.com/nsYW/HOI4-Perf-Accelerator/tree/v1.2.3/sdk/engine_core) 追溯。发行 ZIP 附带上游的 `LICENSE-HOI4-Perf-Accelerator.txt` 和 `LICENSE-engine_core-GPL-3.0.txt`。本项目根目录的 MIT License 不适用于 `version.dll`。

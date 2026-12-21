@@ -1,17 +1,14 @@
 /*
- * hoi4_ime_ui.dll - 为《钢铁雄心4》进程设置 SDL_IME_SHOW_UI=1
+ * hoi4_ime_ui.dll - Enables SDL_IME_SHOW_UI=1 in Hearts of Iron IV.
  * SPDX-License-Identifier: MIT
- * Copyright (c) 2026 海藻怡
+ * Copyright (c) 2026 COOOER
  *
- * 由 version.dll 代理加载器自动载入（放在 <游戏目录>\plugins\ 下）。
- * 功能：
- *   1. 在当前 hoi4.exe 进程环境块中设置 SDL_IME_SHOW_UI=1；
- *   2. 回读确认变量已写入当前进程；
- *   3. 写自检日志到 <游戏目录>\plugins\hoi4_ime_ui_log\hoi4_ime_ui.log；
- *   4. 导出 Hoi4Plugin_GetStatus 供插件状态（hoi4_plugin_doctor）直接读取真实状态。
- *
- * 不修改磁盘上的用户/系统环境变量，不影响其他程序。
- * 无 CRT 依赖，只导入 KERNEL32.dll。
+ * Loaded by the version.dll proxy from the game's plugins directory.
+ * Sets SDL_IME_SHOW_UI=1 in this process and verifies the result.
+ * Writes a self-check log and exports Hoi4Plugin_GetStatus for status tools.
+ * Does not change persistent user or system environment variables or
+ * affect other processes.
+ * This DLL has no CRT dependency and imports only KERNEL32.dll.
  */
 typedef unsigned long DWORD;
 typedef unsigned short WORD;
@@ -64,8 +61,14 @@ static WCHAR g_log_path[640];
 static WCHAR g_before[32];
 static WCHAR g_after[32];
 
-/* 无 CRT 依赖时由编译器调用的基础内存拷贝（-fno-builtin）。 */
-__attribute__((used)) void *memcpy(void *dst, const void *src, unsigned long long n)
+#if defined(_MSC_VER)
+#pragma function(memcpy)
+#define USED
+#else
+#define USED __attribute__((used))
+#endif
+/* CRT-free memory copy; GCC and Clang builds use -fno-builtin. */
+USED void *memcpy(void *dst, const void *src, unsigned long long n)
 {
     unsigned char *d = (unsigned char *)dst;
     const unsigned char *s = (const unsigned char *)src;
@@ -73,7 +76,7 @@ __attribute__((used)) void *memcpy(void *dst, const void *src, unsigned long lon
     return dst;
 }
 
-/* 极简宽字符串拼接，避免任何 CRT 依赖。 */
+/* Minimal wide-string builder without CRT dependencies. */
 typedef struct {
     WCHAR buf[2048];
     DWORD len;
@@ -204,18 +207,18 @@ static void init_check(HINSTANCE hinst)
     if (n == 0 || n >= 520) g_dll_path[0] = 0;
     else g_dll_path[n] = 0;
 
-    /* 1) 设置前记录旧值 */
+    /* Record the previous value. */
     g_before[0] = 0;
     n = GetEnvironmentVariableW(ENV_NAME, g_before, 32);
     if (n == 0 || n >= 32) g_before[0] = 0;
     else g_before[n] = 0;
 
-    /* 2) 写入当前钢4进程环境变量，只影响本进程 */
+    /* Set the variable for this process only. */
     set_ok = SetEnvironmentVariableW(ENV_NAME, L"1");
     g_set_ok = set_ok ? 1 : 0;
     if (!set_ok) g_set_err = GetLastError();
 
-    /* 3) 立即回读，确认变量确实应用到当前 hoi4.exe 进程 */
+    /* Read it back to verify the value in the current HOI4 process. */
     g_after[0] = 0;
     after_len = GetEnvironmentVariableW(ENV_NAME, g_after, 32);
     if (after_len == 0 || after_len >= 32) {
@@ -226,7 +229,7 @@ static void init_check(HINSTANCE hinst)
         g_verify_ok = (after_len == 1 && g_after[0] == L'1') ? 1 : 0;
     }
 
-    /* 4) 日志目录：<DLL 所在目录>\hoi4_ime_ui_log\hoi4_ime_ui.log */
+    /* Log path: <DLL directory>\hoi4_ime_ui_log\hoi4_ime_ui.log. */
     g_log_dir[0] = 0;
     g_log_path[0] = 0;
     if (g_dll_path[0]) {
@@ -268,7 +271,7 @@ BOOL DllMain(HINSTANCE hinst, DWORD reason, LPVOID reserved)
     return 1;
 }
 
-/* 供 hoi4_plugin_doctor 直接调用：0=正常，1=警告，2=失败。 */
+/* Returns 0 for success, 1 for a warning, and 2 for invalid state or arguments. */
 __declspec(dllexport) int __cdecl Hoi4Plugin_GetStatus(char *buf, int cap)
 {
     WCHAR after[32];
@@ -286,18 +289,18 @@ __declspec(dllexport) int __cdecl Hoi4Plugin_GetStatus(char *buf, int cap)
     live_ok = (n == 1 && after[0] == L'1') ? 1 : 0;
 
     if (!g_loaded) {
-        msg = L"输入法修复尚未初始化";
+        msg = L"IME fix is not initialized";
         rc = 2;
     } else if (!g_set_ok) {
-        msg = L"输入法修复已加载，但设置 SDL_IME_SHOW_UI 失败";
+        msg = L"IME fix loaded, but setting SDL_IME_SHOW_UI failed";
         rc = 1;
     } else if (!live_ok || !g_verify_ok) {
-        msg = L"输入法修复已加载，但 SDL_IME_SHOW_UI 未应用到钢4进程";
+        msg = L"IME fix loaded, but SDL_IME_SHOW_UI is not set for HOI4";
         rc = 1;
     } else if (!g_log_ok) {
         WBuf *mb = &g_status_w;
         w_init(mb);
-        w_cat(mb, L"输入法修复已加载，SDL_IME_SHOW_UI=1 已生效，但自检日志写入失败(stage=");
+        w_cat(mb, L"IME fix loaded and SDL_IME_SHOW_UI=1 is set, but the self-check log failed (stage=");
         w_cat_uint(mb, (DWORD)g_log_stage);
         w_cat(mb, L",err=");
         w_cat_uint(mb, g_log_err);
@@ -305,7 +308,7 @@ __declspec(dllexport) int __cdecl Hoi4Plugin_GetStatus(char *buf, int cap)
         msg = mb->buf;
         rc = 1;
     } else {
-        msg = L"输入法修复已加载，SDL_IME_SHOW_UI=1 已应用到当前钢4进程";
+        msg = L"IME fix loaded; SDL_IME_SHOW_UI=1 is set for this HOI4 process";
         rc = 0;
     }
 
@@ -316,7 +319,7 @@ __declspec(dllexport) int __cdecl Hoi4Plugin_GetStatus(char *buf, int cap)
     return rc;
 }
 
-/* 无 CRT 的最小 DLL 入口，由链接器指定为 AddressOfEntryPoint。 */
+/* Minimal entry point without a CRT; the linker sets AddressOfEntryPoint to it. */
 BOOL DllMainCRTStartup(HINSTANCE hinst, DWORD reason, LPVOID reserved)
 {
     return DllMain(hinst, reason, reserved);
