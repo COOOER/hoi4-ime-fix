@@ -1,137 +1,39 @@
+# HOI4 IME Fix
+
 <p align="right">
-<strong>简体中文</strong> | <a href="README.en.md">English</a> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a>
+<strong>English</strong> | <a href="docs/README.zh.md">简体中文</a> | <a href="docs/README.ja.md">日本語</a> | <a href="docs/README.ko.md">한국어</a>
 </p>
 
-# 钢4输入法修复
+Enables SDL2’s IME candidate window in *Hearts of Iron IV* by setting `SDL_IME_SHOW_UI=1` in the `hoi4.exe` process. It also writes a startup self-check log and exports the plugin status for `hoi4_plugin_doctor`.
 
-《钢铁雄心4》（Hearts of Iron IV）输入法候选框修复项目。
+## Installation
 
-作者：**海藻怡**
-
-原版游戏中文输入时“能用，但不显示”，打字只能盲猜。本插件由 `version.dll` 代理加载器自动载入，在 `hoi4.exe` 进程内设置 `SDL_IME_SHOW_UI=1`，让游戏内置的 SDL2 显示系统输入法候选窗；同时会写入自检日志，并支持「插件状态」（`hoi4_plugin_doctor`）读取真实加载状态。
-
-## 实际效果
-
-- 完全修复输入法不能显示的问题；
-- 全屏、窗口无边框、窗口化均可使用；
-- 微软输入法可用；
-- 第三方输入法可用（实测仅搜狗）；
-- 切换输入法窗口可看见；
-- 启动后自动写自检日志，记录是否加载、环境变量是否生效；
-- 配合 `hoi4_plugin_doctor.dll`（插件状态）可显示为“正常”。
-
-## 注意事项
-
-- 输入法的广告、其他软件的弹窗可能也会显示。
-
-## 已知问题
-
-- `hoi4.exe` 不能使用全屏优化，会导致游戏无法读取游戏目录里的 `version.dll`。
-- 游戏内就算不是文字输入框，使用输入法按键也会弹出输入法。
-
-## 原理
-
-《钢铁雄心4》使用静态链接的 SDL2，exe 内包含 `SDL_IME_SHOW_UI` 提示项，且默认关闭。关闭时 SDL2 只把组字/上屏文字送进游戏，不显示系统输入法 UI，于是出现“能盲打但看不到候选框”。
-
-本项目的 `hoi4_ime_ui.dll` 在 `DllMain` 的 `DLL_PROCESS_ATTACH` 阶段：
-
-1. 在当前 `hoi4.exe` 进程环境中设置 `SDL_IME_SHOW_UI=1`；
-2. 回读环境变量，确认设置已生效；
-3. 写入自检日志；
-4. 导出 `Hoi4Plugin_GetStatus`，供插件状态工具读取。
-
-`version.dll` 会在游戏启动早期自动加载 `<游戏目录>\plugins\*.dll`，早于 SDL 读取 hint，因此该设置只对当前 `hoi4.exe` 进程生效，不修改注册表，也不影响其他程序。
-
-详见 [docs/TECHNICAL.md](docs/TECHNICAL.md)。
-
-## 自检日志
-
-插件加载成功后会创建以下日志目录并写入日志：
+Download the latest ZIP from [GitHub Releases](https://github.com/COOOER/hoi4-ime-fix/releases/latest) and extract it to the game directory (the folder containing `hoi4.exe`):
 
 ```text
-<游戏目录>\plugins\hoi4_ime_ui_log\hoi4_ime_ui.log
-```
-
-日志为 UTF-8（带 BOM），记录内容示例：
-
-```text
-[2026-12-21 13:23:34] 输入法修复 hoi4_ime_ui.dll 已加载
-loaded=1
-pid=17636
-dll=C:\SteamLibrary\steamapps\common\Hearts of Iron IV\plugins\hoi4_ime_ui.dll
-log=C:\SteamLibrary\steamapps\common\Hearts of Iron IV\plugins\hoi4_ime_ui_log\hoi4_ime_ui.log
-variable=SDL_IME_SHOW_UI
-before=(未设置)
-set=OK
-after=1
-verify=OK
-status=OK
-```
-
-- 每次进入游戏都会覆盖写入最新一次加载结果；
-- 如果日志无法写入，日志中的环境变量检查仍然有效，插件状态会显示为“警告”并说明原因。
-
-## 目录结构
-
-```text
-钢4输入法修复/
-├─ README.md                      项目说明（中文，默认）
-├─ README.en.md                   English 说明
-├─ README.ja.md                   日本語说明
-├─ README.ko.md                   한국어说明
-├─ LICENSE                        MIT 许可证（本项目原创部分）
-├─ THIRD_PARTY_NOTICES.md         第三方文件 version.dll 声明
-├─ docs/
-│  └─ TECHNICAL.md                技术原理
-├─ src/
-│  └─ hoi4_ime_ui.c               插件源码（无 CRT 极简 DLL）
-└─ release/
-   ├─ version.dll                 第三方 DLL 代理加载器（来自钢4性能插件模组）
-   ├─ README.txt                  发布包使用说明
-   └─ plugins/
-      └─ hoi4_ime_ui.dll          编译好的插件
-```
-
-## 安装
-
-把 `release/` 里的内容按原目录结构复制到游戏根目录（与 `hoi4.exe` 同级）：
-
-```text
-<游戏目录>\
+<game directory>/
 ├─ hoi4.exe
 ├─ version.dll
-└─ plugins\
+└─ plugins/
    └─ hoi4_ime_ui.dll
 ```
 
-说明：
+If a compatible `version.dll` is already present, keep it and copy only `plugins/hoi4_ime_ui.dll`. If the plugin does not load, disable Windows fullscreen optimizations for `hoi4.exe`.
 
-- `version.dll` 是透明 DLL 代理加载器，会枚举并加载 `<游戏目录>\plugins\*.dll`。
-- `version.dll` 来源于「钢4性能插件」模组，仅借用并原样分发其 DLL 代理加载特性，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
-- 如果已经安装了「钢4性能插件」，保留其 `version.dll` 与 `hoi4_perf_accel.dll`，把 `hoi4_ime_ui.dll` 放进同一个 `plugins` 目录即可共存，无需重复覆盖 `version.dll`。
-- `plugins\hoi4_ime_ui_log` 目录由插件在启动时自动创建，无需手动建立。
-- 如使用 `hoi4_plugin_doctor.dll`（插件状态），它会通过导出接口读取真实状态，并显示“输入法修复已加载，SDL_IME_SHOW_UI=1 已应用到当前钢4进程”。
+The plugin writes `plugins/hoi4_ime_ui_log/hoi4_ime_ui.log`, replacing it on each startup. Install `hoi4_plugin_doctor.dll` to read the plugin's exported status directly.
 
-## 编译
+## Build
 
-源码为纯 C，无 CRT 依赖（只导入 `KERNEL32.dll`），可用 zig 交叉编译：
+Requires CMake 3.20 or later and a Windows x64 C compiler (MSVC, MinGW-w64, or Clang).
 
 ```bash
-zig cc -target x86_64-windows-gnu -shared -O2 -nostdlib \
-  -fno-builtin -Wl,--entry,DllMainCRTStartup -lkernel32 \
-  -o hoi4_ime_ui.dll src/hoi4_ime_ui.c
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
+cmake --install build --config Release --prefix install
 ```
 
-## 版本说明
+The installed DLL is at `install/plugins/hoi4_ime_ui.dll`. For cross-compiling with Zig, configure with `-DCMAKE_SYSTEM_NAME=Windows -DCMAKE_C_COMPILER=zig -DCMAKE_C_COMPILER_ARG1=cc -DCMAKE_C_COMPILER_TARGET=x86_64-windows-gnu`.
 
-- 旧版发行（标签 `钢4输入法修复`）继续保留，仅设置环境变量，不写自检日志，也不导出状态接口；
-- v1.1.0 新增自检日志与 `Hoi4Plugin_GetStatus` 导出接口；
-- v1.1.1 将自检日志目录由 `输入法修复 log` 改为 `hoi4_ime_ui_log`。
+## License
 
-## 第三方文件声明
-
-`release/version.dll` 并非本项目原创，来源于《钢铁雄心4》「钢4性能插件」模组（HOI4 性能加速插件 / `hoi4_perf_accel`），本项目仅借鉴并原样分发其 DLL 代理加载特性；该文件不适用 MIT License。除 `version.dll` 外，本仓库其余源码、文档与 `hoi4_ime_ui.dll` 均为本项目原创。
-
-## 许可证
-
-本项目原创部分以 [MIT License](LICENSE) 开源；第三方文件 `version.dll` 不在 MIT 许可范围内。
+[MIT License](LICENSE)

@@ -1,74 +1,19 @@
-# 技术原理
+# Technical Overview
 
-## 问题根因
+## How it works
 
-《钢铁雄心4》的输入链路由静态链接进 `hoi4.exe` 的 SDL2 提供。`hoi4.exe` 内包含 `SDL_IME_SHOW_UI` 提示字符串，该 hint 在 SDL2 中默认关闭：
+*Hearts of Iron IV* uses SDL2 for text input. SDL2's `SDL_IME_SHOW_UI` hint is disabled by default, leaving the IME candidate and composition windows hidden. The game's `version.dll` proxy loader loads plugins from `<game directory>\plugins\`. At process attach, `hoi4_ime_ui.dll` sets the hint to `1` in the `hoi4.exe` process environment. SDL2 reads it during initialization.
 
-- 关闭时：SDL2 仍处理 `WM_IME_*` 消息并通过 `SDL_TEXTEDITING` / `SDL_TEXTINPUT` 把组字和上屏文字交给游戏，但隐藏 Windows 输入法 UI；
-- 表现：游戏里可以打字，也能上屏，但看不到候选框和组字窗口，只能盲打。
+This changes only the current process environment. It does not alter persistent user or system variables, registry settings, game files, or other processes.
 
-## 修复方式
+## Self-check and status
 
-`src/hoi4_ime_ui.c` 是一个极简 DLL 插件，无 CRT 依赖，只导入 `KERNEL32.dll`：
+At startup, the plugin writes `plugins/hoi4_ime_ui_log/hoi4_ime_ui.log`, replacing the previous log. It records the process ID, DLL path, the hint before and after setting it, and whether setting, verification, and log writing succeeded.
 
-1. `version.dll`（第三方代理加载器）在游戏启动早期枚举 `<游戏目录>\plugins\*.dll` 并 `LoadLibrary` 本插件；
-2. 本插件在 `DllMain(DLL_PROCESS_ATTACH)` 中调用 `SetEnvironmentVariableW(L"SDL_IME_SHOW_UI", L"1")`；
-3. 立即调用 `GetEnvironmentVariableW` 回读，确认当前进程环境块中的值为 `1`；
-4. 在 `<游戏目录>\plugins\hoi4_ime_ui_log\hoi4_ime_ui.log` 写入自检日志（UTF-8 带 BOM，覆盖写入）；
-5. 导出 `Hoi4Plugin_GetStatus`，供 `hoi4_plugin_doctor.dll`（插件状态）直接调用。
+The exported `Hoi4Plugin_GetStatus(char *buf, int cap)` function lets `hoi4_plugin_doctor.dll` read the live plugin status. It returns `0` for success, `1` for a warning, or `2` if initialization or the call parameters are invalid. A log write failure does not undo the environment setting, but is reported as a warning.
 
-该环境变量只修改当前 `hoi4.exe` 进程的环境块，随后 SDL2 初始化时读取 hint 得到 `1`，恢复显示系统输入法 UI。不写注册表、不修改系统/用户环境变量，不影响其他 SDL2 程序，也不修改游戏文件。
+## Notes
 
-## 自检日志
-
-日志路径固定为 `<DLL 所在目录>\hoi4_ime_ui_log\hoi4_ime_ui.log`，即：
-
-```text
-<游戏目录>\plugins\hoi4_ime_ui_log\hoi4_ime_ui.log
-```
-
-日志字段：
-
-| 字段 | 含义 |
-| --- | --- |
-| `loaded=1` | 插件 `DllMain` 已执行 |
-| `pid=` | 当前进程 PID（用于确认写入的是本次游戏进程） |
-| `dll=` | 插件 DLL 完整路径 |
-| `log=` | 自检日志完整路径 |
-| `variable=` | 环境变量名 `SDL_IME_SHOW_UI` |
-| `before=` | 设置前环境变量值 |
-| `set=OK/FAIL error=` | 设置环境变量是否成功 |
-| `after=` | 设置后回读到的值 |
-| `verify=OK/FAIL` | 回读值是否为 `1` |
-| `status=OK/FAIL` | 综合结果 |
-
-如果日志文件写入失败（例如目录不可写），日志字段中 `set` 与 `verify` 仍会反映环境变量状态，导出接口会返回“警告”并附带失败阶段和错误码。
-
-## 状态导出接口
-
-```c
-int __cdecl Hoi4Plugin_GetStatus(char *buf, int cap);
-```
-
-返回值：
-
-- `0`：正常（已加载、环境变量写入成功、回读为 `1`、日志写入成功）；
-- `1`：警告（已加载但设置失败、回读不一致，或日志写入失败）；
-- `2`：失败（未初始化或参数无效）。
-
-`buf` 输出 UTF-8 状态说明。`hoi4_plugin_doctor.dll` 会优先调用该导出接口，因此插件状态中显示的是本插件进程内真实状态，而不是仅凭 DLL 文件是否存在来猜测。
-
-## 实测结果
-
-- 微软输入法可用；
-- 第三方输入法可用（实测搜狗）；
-- 全屏、无边框窗口、窗口化模式均可用；
-- 切换输入法时输入法窗口可见；
-- 自检日志可正常写入，插件状态显示为“正常”。
-
-## 已知限制
-
-- `hoi4.exe` 不能启用“全屏优化”，否则游戏不会读取游戏目录中的 `version.dll`；
-- 游戏内即使不在文字输入框，按输入法按键也会弹出输入法；
-- 输入法广告或其他软件弹窗也可能显示在游戏上方；
-- 自检日志每次启动覆盖写入，只保留最近一次启动结果。
+- Disable Windows fullscreen optimizations for `hoi4.exe`; otherwise the game may not load the game-directory `version.dll`.
+- IME shortcuts may open the IME outside text fields, and IME or other application pop-ups may appear over the game.
+- Microsoft IME and third-party IMEs have been tested in fullscreen, borderless, and windowed modes.
