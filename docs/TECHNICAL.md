@@ -72,3 +72,9 @@ int __cdecl Hoi4Plugin_GetStatus(char *buf, int cap);
 - 游戏内即使不在文字输入框，按输入法按键也会弹出输入法；
 - 输入法广告或其他软件弹窗也可能显示在游戏上方；
 - 自检日志每次启动覆盖写入，只保留最近一次启动结果。
+
+## 构建与发布
+
+- `CMakeLists.txt` 负责 Windows x64 交叉编译，生成到 `build/plugins/hoi4_ime_ui.dll`，供 MSVC 或其他编译器使用的分支已关闭 CRT 并启用 `/utf-8` 以正确编译中文文案；
+- 推送 `v*` 标签时，`.github/workflows/release.yml` 使用 Zig 交叉编译插件，下载并校验上游 `version.dll`，附上许可证与 `docs/INSTALL.md` 后打包为 `HOI4-IME-Fix-<标签>.zip` 发布到 GitHub Releases；
+- 仓库不再跟踪发布二进制文件，旧版发行仍保留在 Releases 与历史标签中。

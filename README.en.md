@@ -6,9 +6,9 @@
 
 An input method editor (IME) candidate-window fix for *Hearts of Iron IV* (HOI4).
 
-Author: **海藻怡 (Haizaoyi)**
+Author: **COOOER (Haizaoyi)**
 
-When playing the vanilla game with Chinese input, text can be typed but the candidate window never appears — you have to type blind. This plugin is loaded automatically by the `version.dll` proxy loader and sets `SDL_IME_SHOW_UI=1` inside the `hoi4.exe` process, so the SDL2 built into the game displays the system IME candidate window. It also writes a self-check log and supports the Plugin Status tool (`hoi4_plugin_doctor`) so the real in-process status can be verified.
+When playing the vanilla game with Chinese input, text can be typed but the candidate window never appears — you have to type blind. This plugin is loaded automatically by the `version.dll` proxy loader and sets `SDL_IME_SHOW_UI=1` inside the `hoi4.exe` process, so the SDL2 built into the game displays the system IME candidate window. It also writes a Chinese self-check log and supports the Plugin Status tool (`hoi4_plugin_doctor`) so the real in-process status can be verified.
 
 ## What it actually fixes
 
@@ -66,20 +66,21 @@ hoi4-ime-fix/
 ├─ README.ko.md                   Korean description
 ├─ LICENSE                        MIT License (original parts of this project)
 ├─ THIRD_PARTY_NOTICES.md         Third-party notice for version.dll
+├─ CMakeLists.txt                 Windows x64 cross-compilation configuration
+├─ .editorconfig / .gitattributes Repository formatting rules
+├─ .github/workflows/release.yml  Automatic build and release on v* tags
 ├─ docs/
+│  ├─ INSTALL.md                  Release package installation guide
 │  └─ TECHNICAL.md                Technical details
-├─ src/
-│  └─ hoi4_ime_ui.c               Plugin source (minimal CRT-free DLL)
-└─ release/
-   ├─ version.dll                 Third-party DLL proxy loader (from the HOI4 Performance Plugin mod)
-   ├─ README.txt                  Release package instructions
-   └─ plugins/
-      └─ hoi4_ime_ui.dll          Compiled plugin
+└─ src/
+   └─ hoi4_ime_ui.c               Plugin source (minimal CRT-free DLL)
 ```
+
+The repository no longer tracks binary files under `release/`; release packages are built and published to GitHub Releases by GitHub Actions when a `v*` tag is pushed.
 
 ## Installation
 
-Copy the contents of `release/` into the game root directory (the same folder as `hoi4.exe`), preserving the directory structure:
+Download the latest `HOI4-IME-Fix-*.zip` from [GitHub Releases](https://github.com/COOOER/hoi4-ime-fix/releases) and extract it into the game root directory (next to `hoi4.exe`), preserving the directory structure:
 
 ```text
 <game directory>\
@@ -95,11 +96,25 @@ Notes:
 - `version.dll` comes from the "钢4性能插件" (HOI4 Performance Plugin) mod. It is borrowed and redistributed as-is solely for its DLL proxy loading feature; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - If you already have the "钢4性能插件" mod installed, keep its `version.dll` and `hoi4_perf_accel.dll`, and simply place `hoi4_ime_ui.dll` in the same `plugins` folder — the two coexist. There is no need to overwrite `version.dll`.
 - The `plugins\hoi4_ime_ui_log` folder is created automatically at startup;
-- With `hoi4_plugin_doctor.dll` installed, it reads the exported `Hoi4Plugin_GetStatus` function and shows `输入法修复已加载，SDL_IME_SHOW_UI=1 已应用到当前钢4进程`.
+- With `hoi4_plugin_doctor.dll` installed, it reads the exported `Hoi4Plugin_GetStatus` function and shows the real status.
+
+See [docs/INSTALL.md](docs/INSTALL.md) for the full package guide.
 
 ## Building
 
-The source is pure C with no CRT dependency (only imports from `KERNEL32.dll`). It can be cross-compiled with zig:
+The source is pure C with no CRT dependency (only imports from `KERNEL32.dll`). It can be cross-compiled with CMake and zig:
+
+```bash
+printf '#!/bin/sh\nexec zig cc "$@"\n' > zig-cc
+chmod +x zig-cc
+cmake -S . -B build -DCMAKE_SYSTEM_NAME=Windows \
+  -DCMAKE_C_COMPILER="$PWD/zig-cc" \
+  -DCMAKE_C_COMPILER_TARGET=x86_64-windows-gnu \
+  -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
+```
+
+The output is `build/plugins/hoi4_ime_ui.dll`. You can also use the direct command:
 
 ```bash
 zig cc -target x86_64-windows-gnu -shared -O2 -nostdlib \
@@ -111,11 +126,12 @@ zig cc -target x86_64-windows-gnu -shared -O2 -nostdlib \
 
 - The old release (tag `钢4输入法修复`) remains available; it only sets the environment variable, without a self-check log or status export;
 - v1.1.0 adds the self-check log and `Hoi4Plugin_GetStatus` export;
-- v1.1.1 renames the self-check log folder from `输入法修复 log` to `hoi4_ime_ui_log`.
+- v1.1.1 renames the self-check log folder from `输入法修复 log` to `hoi4_ime_ui_log`;
+- Later versions adopt repository standards, CMake builds, and automated release publishing; the source is refactored into clearer modules while keeping the Chinese log and status messages.
 
 ## Third-party file notice
 
-`release/version.dll` is not original work of this project. It comes from the "钢4性能插件" mod for *Hearts of Iron IV* (HOI4 performance acceleration plugin / `hoi4_perf_accel`). This project only borrows and redistributes its DLL proxy loading feature as-is; that file is not covered by the MIT License. Apart from `version.dll`, all other source code, documentation, and `hoi4_ime_ui.dll` in this repository are original work of this project.
+`version.dll` in the release package is not original work of this project. It comes from the "钢4性能插件" mod for *Hearts of Iron IV* (HOI4 performance acceleration plugin / `hoi4_perf_accel`). This project only borrows and redistributes its DLL proxy loading feature as-is; that file is not covered by the MIT License. Apart from `version.dll`, all other source code, documentation, and `hoi4_ime_ui.dll` in this repository are original work of this project.
 
 ## License
 

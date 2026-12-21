@@ -1,0 +1,62 @@
+name: Build and publish release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Zig
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.13.0
+
+      - name: Build release archive
+        run: |
+          build_dir="$RUNNER_TEMP/cmake-build"
+          zig_cc="$RUNNER_TEMP/zig-cc"
+          printf '#!/bin/sh\nexec zig cc "$@"\n' > "$zig_cc"
+          chmod +x "$zig_cc"
+          cmake -S . -B "$build_dir" \
+            -DCMAKE_SYSTEM_NAME=Windows \
+            -DCMAKE_C_COMPILER="$zig_cc" \
+            -DCMAKE_C_COMPILER_TARGET=x86_64-windows-gnu \
+            -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$build_dir" --config Release
+          cmake --install "$build_dir" --config Release --prefix dist
+          upstream_archive="$RUNNER_TEMP/HOI4-Perf-Accelerator-v1.2.3-win64.zip"
+          curl --fail --location --silent --show-error --retry 5 --retry-all-errors --connect-timeout 20 --max-time 180 \
+            https://github.com/nsYW/HOI4-Perf-Accelerator/releases/download/v1.2.3/HOI4-Perf-Accelerator-win64.zip \
+            --output "$upstream_archive"
+          printf '%s  %s\n' \
+            '3dccf515f8e329caeddd4a6d03f2100d7ff366ba4effb457dae890ad8df3e6f0' "$upstream_archive" | sha256sum --check
+          unzip -p "$upstream_archive" version.dll > dist/version.dll
+          test -s dist/version.dll
+          curl --fail --location --silent --show-error --retry 5 --retry-all-errors --connect-timeout 20 --max-time 180 \
+            https://raw.githubusercontent.com/nsYW/HOI4-Perf-Accelerator/v1.2.3/LICENSE \
+            --output dist/LICENSE-HOI4-Perf-Accelerator.txt
+          curl --fail --location --silent --show-error --retry 5 --retry-all-errors --connect-timeout 20 --max-time 180 \
+            https://raw.githubusercontent.com/nsYW/engine_core/83490fdaa301c6538f99a4d861e8e6e9d85194ff/LICENSE \
+            --output dist/LICENSE-engine_core-GPL-3.0.txt
+          test -s dist/LICENSE-HOI4-Perf-Accelerator.txt
+          test -s dist/LICENSE-engine_core-GPL-3.0.txt
+          cp docs/INSTALL.md dist/README.md
+          cp LICENSE dist/LICENSE
+          cp THIRD_PARTY_NOTICES.md dist/THIRD_PARTY_NOTICES.md
+          cd dist
+          zip -qr "../HOI4-IME-Fix-${GITHUB_REF_NAME}.zip" .
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: HOI4-IME-Fix-*.zip
+          fail_on_unmatched_files: true

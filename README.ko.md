@@ -6,9 +6,9 @@
 
 『Hearts of Iron IV』(HOI4) 입력기(IME) 후보 창 수정 프로젝트입니다.
 
-작성자: **海藻怡 (Haizaoyi)**
+작성자: **COOOER (海藻怡 / Haizaoyi)**
 
-원본 게임에서 중국어 입력을 하면 "입력은 되는데 후보 창이 표시되지 않는" 상태가 되어, 눈으로 보지 않고 타이핑할 수밖에 없습니다. 이 플러그인은 `version.dll` 프록시 로더가 자동으로 불러오며, `hoi4.exe` 프로세스 내에서 `SDL_IME_SHOW_UI=1`을 설정하여 게임에 내장된 SDL2가 시스템 IME 후보 창을 표시하도록 합니다. 또한 자가 점검 로그를 기록하며, 「플러그인 상태」(`hoi4_plugin_doctor`)에서 실제 로드 상태를 확인할 수 있습니다.
+원본 게임에서 중국어 입력을 하면 "입력은 되는데 후보 창이 표시되지 않는" 상태가 되어, 눈으로 보지 않고 타이핑할 수밖에 없습니다. 이 플러그인은 `version.dll` 프록시 로더가 자동으로 불러오며, `hoi4.exe` 프로세스 내에서 `SDL_IME_SHOW_UI=1`을 설정하여 게임에 내장된 SDL2가 시스템 IME 후보 창을 표시하도록 합니다. 또한 중국어 자가 점검 로그를 기록하며, 「플러그인 상태」(`hoi4_plugin_doctor`)에서 실제 로드 상태를 확인할 수 있습니다.
 
 ## 실제 효과
 
@@ -66,20 +66,21 @@ hoi4-ime-fix/
 ├─ README.ko.md                   이 파일(한국어)
 ├─ LICENSE                        MIT 라이선스(본 프로젝트 오리지널 부분)
 ├─ THIRD_PARTY_NOTICES.md         version.dll 서드파티 고지
+├─ CMakeLists.txt                 Windows x64 크로스 컴파일 설정
+├─ .editorconfig / .gitattributes 저장소 서식 규칙
+├─ .github/workflows/release.yml  v* 태그 자동 빌드 및 릴리스
 ├─ docs/
+│  ├─ INSTALL.md                  릴리스 패키지 설치 안내
 │  └─ TECHNICAL.md                기술 상세
-├─ src/
-│  └─ hoi4_ime_ui.c               플러그인 소스(CRT 의존성 없는 최소 DLL)
-└─ release/
-   ├─ version.dll                 서드파티 DLL 프록시 로더(钢4性能插件 모드 유래)
-   ├─ README.txt                  릴리스 패키지 사용 설명
-   └─ plugins/
-      └─ hoi4_ime_ui.dll          컴파일된 플러그인
+└─ src/
+   └─ hoi4_ime_ui.c               플러그인 소스(CRT 의존성 없는 최소 DLL)
 ```
+
+저장소는 더 이상 `release/` 아래의 바이너리 파일을 직접 추적하지 않으며, `v*` 태그를 푸시하면 GitHub Actions가 빌드하여 GitHub Releases에 게시합니다.
 
 ## 설치
 
-`release/`의 내용을 원래 디렉터리 구조 그대로 게임 루트 폴더(`hoi4.exe`와 같은 위치)에 복사합니다:
+[GitHub Releases](https://github.com/COOOER/hoi4-ime-fix/releases)에서 최신 `HOI4-IME-Fix-*.zip`을 다운로드하여 게임 루트 폴더(`hoi4.exe`와 같은 위치)에 압축을 풉니다:
 
 ```text
 <게임 폴더>\
@@ -97,9 +98,23 @@ hoi4-ime-fix/
 - `plugins\hoi4_ime_ui_log` 폴더는 시작 시 자동으로 생성됩니다；
 - `hoi4_plugin_doctor.dll`이 설치되어 있으면 내보낸 `Hoi4Plugin_GetStatus` 함수를 읽어 실제 상태를 표시합니다.
 
+전체 패키지 안내는 [docs/INSTALL.md](docs/INSTALL.md)를 참고하세요.
+
 ## 컴파일
 
-소스는 순수 C이며 CRT 의존성이 없습니다(`KERNEL32.dll`만 임포트). zig로 크로스 컴파일할 수 있습니다:
+소스는 순수 C이며 CRT 의존성이 없습니다(`KERNEL32.dll`만 임포트). CMake와 zig로 크로스 컴파일할 수 있습니다:
+
+```bash
+printf '#!/bin/sh\nexec zig cc "$@"\n' > zig-cc
+chmod +x zig-cc
+cmake -S . -B build -DCMAKE_SYSTEM_NAME=Windows \
+  -DCMAKE_C_COMPILER="$PWD/zig-cc" \
+  -DCMAKE_C_COMPILER_TARGET=x86_64-windows-gnu \
+  -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
+```
+
+출력 위치: `build/plugins/hoi4_ime_ui.dll`. 기존 직접 명령도 사용할 수 있습니다:
 
 ```bash
 zig cc -target x86_64-windows-gnu -shared -O2 -nostdlib \
@@ -111,11 +126,12 @@ zig cc -target x86_64-windows-gnu -shared -O2 -nostdlib \
 
 - 구버전 릴리스(태그 `钢4输入法修复`)는 계속 제공됩니다. 환경 변수만 설정하며 자가 점검 로그와 상태 내보내기 기능은 없습니다；
 - v1.1.0에서 자가 점검 로그와 `Hoi4Plugin_GetStatus` 내보내기를 추가했습니다；
-- v1.1.1에서 자가 점검 로그 폴더를 `输入法修复 log`에서 `hoi4_ime_ui_log`로 변경했습니다.
+- v1.1.1에서 자가 점검 로그 폴더를 `输入法修复 log`에서 `hoi4_ime_ui_log`로 변경했습니다；
+- 이후 버전은 저장소 규범 설정, CMake 빌드, 자동 릴리스를 도입하고 소스를 더 명확한 모듈 구조로 리팩터링하면서 중국어 로그와 상태 문구를 유지합니다.
 
 ## 서드파티 파일 고지
 
-`release/version.dll`은 본 프로젝트의 오리지널이 아니며, 『Hearts of Iron IV』의 「钢4性能插件」 모드(HOI4 성능 가속 플러그인 / `hoi4_perf_accel`)에서 유래했습니다. 본 프로젝트는 해당 DLL 프록시 로더 기능을 빌려 그대로 재배포할 뿐이며, 이 파일에는 MIT License가 적용되지 않습니다. `version.dll`을 제외한 이 저장소의 나머지 소스 코드, 문서, `hoi4_ime_ui.dll`은 모두 본 프로젝트의 오리지널입니다.
+릴리스 패키지의 `version.dll`은 본 프로젝트의 오리지널이 아니며, 『Hearts of Iron IV』의 「钢4性能插件」 모드(HOI4 성능 가속 플러그인 / `hoi4_perf_accel`)에서 유래했습니다. 본 프로젝트는 해당 DLL 프록시 로더 기능을 빌려 그대로 재배포할 뿐이며, 이 파일에는 MIT License가 적용되지 않습니다. `version.dll`을 제외한 이 저장소의 나머지 소스 코드, 문서, `hoi4_ime_ui.dll`은 모두 본 프로젝트의 오리지널입니다.
 
 ## 라이선스
 

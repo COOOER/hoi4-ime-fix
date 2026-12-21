@@ -6,9 +6,9 @@
 
 《钢铁雄心4》（Hearts of Iron IV）输入法候选框修复项目。
 
-作者：**海藻怡**
+作者：**COOOER（海藻怡）**
 
-原版游戏中文输入时“能用，但不显示”，打字只能盲猜。本插件由 `version.dll` 代理加载器自动载入，在 `hoi4.exe` 进程内设置 `SDL_IME_SHOW_UI=1`，让游戏内置的 SDL2 显示系统输入法候选窗；同时会写入自检日志，并支持「插件状态」（`hoi4_plugin_doctor`）读取真实加载状态。
+原版游戏中文输入时“能用，但不显示”，打字只能盲猜。本插件由 `version.dll` 代理加载器自动载入，在 `hoi4.exe` 进程内设置 `SDL_IME_SHOW_UI=1`，让游戏内置的 SDL2 显示系统输入法候选窗；同时会写入中文自检日志，并支持「插件状态」（`hoi4_plugin_doctor`）读取真实加载状态。
 
 ## 实际效果
 
@@ -74,27 +74,28 @@ status=OK
 ## 目录结构
 
 ```text
-钢4输入法修复/
+hoi4-ime-fix/
 ├─ README.md                      项目说明（中文，默认）
 ├─ README.en.md                   English 说明
 ├─ README.ja.md                   日本語说明
 ├─ README.ko.md                   한국어说明
 ├─ LICENSE                        MIT 许可证（本项目原创部分）
 ├─ THIRD_PARTY_NOTICES.md         第三方文件 version.dll 声明
+├─ CMakeLists.txt                 Windows x64 交叉编译配置
+├─ .editorconfig / .gitattributes 仓库格式规范
+├─ .github/workflows/release.yml  v* 标签自动构建与发布
 ├─ docs/
+│  ├─ INSTALL.md                  发行包安装说明
 │  └─ TECHNICAL.md                技术原理
-├─ src/
-│  └─ hoi4_ime_ui.c               插件源码（无 CRT 极简 DLL）
-└─ release/
-   ├─ version.dll                 第三方 DLL 代理加载器（来自钢4性能插件模组）
-   ├─ README.txt                  发布包使用说明
-   └─ plugins/
-      └─ hoi4_ime_ui.dll          编译好的插件
+└─ src/
+   └─ hoi4_ime_ui.c               插件源码（无 CRT 极简 DLL）
 ```
+
+仓库不再直接跟踪 `release/` 里的二进制文件，发行包由 GitHub Actions 在推送 `v*` 标签时构建并发布到 Releases。
 
 ## 安装
 
-把 `release/` 里的内容按原目录结构复制到游戏根目录（与 `hoi4.exe` 同级）：
+从 [GitHub Releases](https://github.com/COOOER/hoi4-ime-fix/releases) 下载最新 `HOI4-IME-Fix-*.zip`，解压到游戏根目录（与 `hoi4.exe` 同级）：
 
 ```text
 <游戏目录>\
@@ -112,9 +113,23 @@ status=OK
 - `plugins\hoi4_ime_ui_log` 目录由插件在启动时自动创建，无需手动建立。
 - 如使用 `hoi4_plugin_doctor.dll`（插件状态），它会通过导出接口读取真实状态，并显示“输入法修复已加载，SDL_IME_SHOW_UI=1 已应用到当前钢4进程”。
 
+更完整的发行包说明见 [docs/INSTALL.md](docs/INSTALL.md)。
+
 ## 编译
 
-源码为纯 C，无 CRT 依赖（只导入 `KERNEL32.dll`），可用 zig 交叉编译：
+源码为纯 C，无 CRT 依赖（只导入 `KERNEL32.dll`）。可用 CMake 配合 zig 交叉编译：
+
+```bash
+printf '#!/bin/sh\nexec zig cc "$@"\n' > zig-cc
+chmod +x zig-cc
+cmake -S . -B build -DCMAKE_SYSTEM_NAME=Windows \
+  -DCMAKE_C_COMPILER="$PWD/zig-cc" \
+  -DCMAKE_C_COMPILER_TARGET=x86_64-windows-gnu \
+  -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
+```
+
+输出位置：`build/plugins/hoi4_ime_ui.dll`。也可以直接使用原有命令：
 
 ```bash
 zig cc -target x86_64-windows-gnu -shared -O2 -nostdlib \
@@ -126,11 +141,12 @@ zig cc -target x86_64-windows-gnu -shared -O2 -nostdlib \
 
 - 旧版发行（标签 `钢4输入法修复`）继续保留，仅设置环境变量，不写自检日志，也不导出状态接口；
 - v1.1.0 新增自检日志与 `Hoi4Plugin_GetStatus` 导出接口；
-- v1.1.1 将自检日志目录由 `输入法修复 log` 改为 `hoi4_ime_ui_log`。
+- v1.1.1 将自检日志目录由 `输入法修复 log` 改为 `hoi4_ime_ui_log`；
+- 后续版本吸收仓库规范化配置、CMake 构建与自动发布工作流，源码重构为更清晰的模块化写法，同时保留中文日志和中文状态文案。
 
 ## 第三方文件声明
 
-`release/version.dll` 并非本项目原创，来源于《钢铁雄心4》「钢4性能插件」模组（HOI4 性能加速插件 / `hoi4_perf_accel`），本项目仅借鉴并原样分发其 DLL 代理加载特性；该文件不适用 MIT License。除 `version.dll` 外，本仓库其余源码、文档与 `hoi4_ime_ui.dll` 均为本项目原创。
+发行包内的 `version.dll` 并非本项目原创，来源于《钢铁雄心4》「钢4性能插件」模组（HOI4 性能加速插件 / `hoi4_perf_accel`），本项目仅借鉴并原样分发其 DLL 代理加载特性；该文件不适用 MIT License。除 `version.dll` 外，本仓库其余源码、文档与 `hoi4_ime_ui.dll` 均为本项目原创。
 
 ## 许可证
 
