@@ -8,7 +8,7 @@
 
 作者：**海藻怡**
 
-原版游戏中文输入时“能用，但不显示”，打字只能盲猜。本插件由 `version.dll` 代理加载器自动载入，只做一件事：在 `hoi4.exe` 进程内设置 `SDL_IME_SHOW_UI=1`，让游戏内置的 SDL2 显示系统输入法候选窗。
+原版游戏中文输入时“能用，但不显示”，打字只能盲猜。本插件由 `version.dll` 代理加载器自动载入，在 `hoi4.exe` 进程内设置 `SDL_IME_SHOW_UI=1`，让游戏内置的 SDL2 显示系统输入法候选窗；同时会写入自检日志，并支持「插件状态」（`hoi4_plugin_doctor`）读取真实加载状态。
 
 ## 实际效果
 
@@ -16,7 +16,9 @@
 - 全屏、窗口无边框、窗口化均可使用；
 - 微软输入法可用；
 - 第三方输入法可用（实测仅搜狗）；
-- 切换输入法窗口可看见。
+- 切换输入法窗口可看见；
+- 启动后自动写自检日志，记录是否加载、环境变量是否生效；
+- 配合 `hoi4_plugin_doctor.dll`（插件状态）可显示为“正常”。
 
 ## 注意事项
 
@@ -31,15 +33,43 @@
 
 《钢铁雄心4》使用静态链接的 SDL2，exe 内包含 `SDL_IME_SHOW_UI` 提示项，且默认关闭。关闭时 SDL2 只把组字/上屏文字送进游戏，不显示系统输入法 UI，于是出现“能盲打但看不到候选框”。
 
-本项目的 `hoi4_ime_ui.dll` 在 `DllMain` 的 `DLL_PROCESS_ATTACH` 阶段调用：
+本项目的 `hoi4_ime_ui.dll` 在 `DllMain` 的 `DLL_PROCESS_ATTACH` 阶段：
 
-```c
-SetEnvironmentVariableW(L"SDL_IME_SHOW_UI", L"1");
-```
+1. 在当前 `hoi4.exe` 进程环境中设置 `SDL_IME_SHOW_UI=1`；
+2. 回读环境变量，确认设置已生效；
+3. 写入自检日志；
+4. 导出 `Hoi4Plugin_GetStatus`，供插件状态工具读取。
 
 `version.dll` 会在游戏启动早期自动加载 `<游戏目录>\plugins\*.dll`，早于 SDL 读取 hint，因此该设置只对当前 `hoi4.exe` 进程生效，不修改注册表，也不影响其他程序。
 
 详见 [docs/TECHNICAL.md](docs/TECHNICAL.md)。
+
+## 自检日志
+
+插件加载成功后会创建以下日志目录并写入日志：
+
+```text
+<游戏目录>\plugins\输入法修复 log\hoi4_ime_ui.log
+```
+
+日志为 UTF-8（带 BOM），记录内容示例：
+
+```text
+[2026-12-21 13:23:34] 输入法修复 hoi4_ime_ui.dll 已加载
+loaded=1
+pid=17636
+dll=C:\SteamLibrary\steamapps\common\Hearts of Iron IV\plugins\hoi4_ime_ui.dll
+log=C:\SteamLibrary\steamapps\common\Hearts of Iron IV\plugins\输入法修复 log\hoi4_ime_ui.log
+variable=SDL_IME_SHOW_UI
+before=(未设置)
+set=OK
+after=1
+verify=OK
+status=OK
+```
+
+- 每次进入游戏都会覆盖写入最新一次加载结果；
+- 如果日志无法写入，日志中的环境变量检查仍然有效，插件状态会显示为“警告”并说明原因。
 
 ## 目录结构
 
@@ -79,16 +109,23 @@ SetEnvironmentVariableW(L"SDL_IME_SHOW_UI", L"1");
 - `version.dll` 是透明 DLL 代理加载器，会枚举并加载 `<游戏目录>\plugins\*.dll`。
 - `version.dll` 来源于「钢4性能插件」模组，仅借用并原样分发其 DLL 代理加载特性，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 - 如果已经安装了「钢4性能插件」，保留其 `version.dll` 与 `hoi4_perf_accel.dll`，把 `hoi4_ime_ui.dll` 放进同一个 `plugins` 目录即可共存，无需重复覆盖 `version.dll`。
+- `plugins\输入法修复 log` 目录由插件在启动时自动创建，无需手动建立。
+- 如使用 `hoi4_plugin_doctor.dll`（插件状态），它会通过导出接口读取真实状态，并显示“输入法修复已加载，SDL_IME_SHOW_UI=1 已应用到当前钢4进程”。
 
 ## 编译
 
-源码为纯 C，无 CRT 依赖（只导入 `KERNEL32.dll` 的 `DisableThreadLibraryCalls` 和 `SetEnvironmentVariableW`），可用 zig 交叉编译：
+源码为纯 C，无 CRT 依赖（只导入 `KERNEL32.dll`），可用 zig 交叉编译：
 
 ```bash
 zig cc -target x86_64-windows-gnu -shared -O2 -nostdlib \
-  -Wl,--entry,DllMainCRTStartup -lkernel32 \
+  -fno-builtin -Wl,--entry,DllMainCRTStartup -lkernel32 \
   -o hoi4_ime_ui.dll src/hoi4_ime_ui.c
 ```
+
+## 版本说明
+
+- 旧版发行（标签 `钢4输入法修复`）继续保留，仅设置环境变量，不写自检日志，也不导出状态接口；
+- 当前版本新增自检日志与 `Hoi4Plugin_GetStatus` 导出接口。
 
 ## 第三方文件声明
 

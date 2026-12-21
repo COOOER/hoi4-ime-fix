@@ -8,7 +8,7 @@
 
 作者：**海藻怡 (Haizaoyi)**
 
-オリジナル版ゲームで中国語入力をすると、「入力はできるのに候補ウィンドウが表示されない」状態になり、ブラインドタッチするしかありません。本プラグインは `version.dll` のプロキシローダーによって自動的に読み込まれ、行うことはただ一つ、`hoi4.exe` プロセス内で `SDL_IME_SHOW_UI=1` を設定し、ゲームに内蔵された SDL2 にシステム IME の候補ウィンドウを表示させることです。
+オリジナル版ゲームで中国語入力をすると、「入力はできるのに候補ウィンドウが表示されない」状態になり、ブラインドタッチするしかありません。本プラグインは `version.dll` のプロキシローダーによって自動的に読み込まれ、`hoi4.exe` プロセス内で `SDL_IME_SHOW_UI=1` を設定し、ゲームに内蔵された SDL2 にシステム IME の候補ウィンドウを表示させます。さらに自己診断ログを書き込み、「プラグイン状態」（`hoi4_plugin_doctor`）から実際の読み込み状態を取得できます。
 
 ## 実際の効果
 
@@ -16,7 +16,9 @@
 - フルスクリーン、枠なしウィンドウ、ウィンドウモードのすべてで使用可能；
 - Microsoft IME（拼音）が使用可能；
 - サードパーティ製 IME が使用可能（実測では搜狗/Sogou のみ）；
-- IME を切り替えるときにウィンドウが見える。
+- IME を切り替えるときにウィンドウが見える；
+- 起動後に自己診断ログを書き込み、プラグインの読み込みと環境変数の反映を記録；
+- `hoi4_plugin_doctor.dll`（プラグイン状態）と併用すると「正常」と表示。
 
 ## 注意事項
 
@@ -40,6 +42,19 @@ SetEnvironmentVariableW(L"SDL_IME_SHOW_UI", L"1");
 `version.dll` はゲーム起動のごく早い段階で `<ゲームフォルダ>\plugins\*.dll` を自動読み込みし、SDL がヒントを読み取るより前に動作します。そのため、この設定は現在の `hoi4.exe` プロセスにのみ適用され、レジストリを変更せず、他のプログラムにも影響しません。
 
 詳細は [docs/TECHNICAL.md](docs/TECHNICAL.md) を参照してください。
+
+## 自己診断ログ
+
+プラグインは読み込み後に次のフォルダを作成し、ログを書き込みます：
+
+```text
+<ゲームフォルダ>\plugins\输入法修复 log\hoi4_ime_ui.log
+```
+
+ログは UTF-8（BOM 付き）で、起動のたびに上書きされます。`loaded=1`、PID、DLL パス、`SDL_IME_SHOW_UI` の設定前後の値、`set=OK/FAIL`、`verify=OK/FAIL`、`status=OK/FAIL` を記録します。
+
+- ログは最新の起動結果のみを保持します；
+- ログを書き込めない場合でも環境変数の確認は有効で、プラグイン状態は理由付きで「警告」になります。
 
 ## ディレクトリ構成
 
@@ -79,16 +94,23 @@ hoi4-ime-fix/
 - `version.dll` は透過的な DLL プロキシローダーで、`<ゲームフォルダ>\plugins\*.dll` を列挙して読み込みます。
 - `version.dll` は「钢4性能插件」（HOI4 性能プラグイン）MOD 由来で、DLL プロキシローダーの機能のみを借用してそのまま再配布しています。詳細は [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) を参照してください。
 - すでに「钢4性能插件」MOD を導入している場合は、その `version.dll` と `hoi4_perf_accel.dll` を残し、`hoi4_ime_ui.dll` を同じ `plugins` フォルダに入れるだけで共存できます。`version.dll` を上書きする必要はありません。
+- `plugins\输入法修复 log` フォルダは起動時に自動で作成されます；
+- `hoi4_plugin_doctor.dll` が導入されている場合、エクスポート関数 `Hoi4Plugin_GetStatus` を読み取り、実際の状態を表示します。
 
 ## ビルド
 
-ソースは純粋な C で CRT 依存がなく（`KERNEL32.dll` の `DisableThreadLibraryCalls` と `SetEnvironmentVariableW` のみインポート）、zig でクロスコンパイルできます：
+ソースは純粋な C で CRT 依存がなく（`KERNEL32.dll` のみインポート）、zig でクロスコンパイルできます：
 
 ```bash
 zig cc -target x86_64-windows-gnu -shared -O2 -nostdlib \
-  -Wl,--entry,DllMainCRTStartup -lkernel32 \
+  -fno-builtin -Wl,--entry,DllMainCRTStartup -lkernel32 \
   -o hoi4_ime_ui.dll src/hoi4_ime_ui.c
 ```
+
+## バージョン説明
+
+- 旧リリース（タグ `钢4输入法修复`）は引き続き利用可能です。環境変数のみを設定し、自己診断ログや状態エクスポートはありません；
+- 本リリースでは自己診断ログと `Hoi4Plugin_GetStatus` エクスポートを追加しました。
 
 ## サードパーティファイルの声明
 

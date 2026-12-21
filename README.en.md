@@ -8,7 +8,7 @@ An input method editor (IME) candidate-window fix for *Hearts of Iron IV* (HOI4)
 
 Author: **海藻怡 (Haizaoyi)**
 
-When playing the vanilla game with Chinese input, text can be typed but the candidate window never appears — you have to type blind. This plugin is loaded automatically by the `version.dll` proxy loader and does exactly one thing: it sets `SDL_IME_SHOW_UI=1` inside the `hoi4.exe` process, so the SDL2 built into the game displays the system IME candidate window.
+When playing the vanilla game with Chinese input, text can be typed but the candidate window never appears — you have to type blind. This plugin is loaded automatically by the `version.dll` proxy loader and sets `SDL_IME_SHOW_UI=1` inside the `hoi4.exe` process, so the SDL2 built into the game displays the system IME candidate window. It also writes a self-check log and supports the Plugin Status tool (`hoi4_plugin_doctor`) so the real in-process status can be verified.
 
 ## What it actually fixes
 
@@ -16,7 +16,9 @@ When playing the vanilla game with Chinese input, text can be typed but the cand
 - Works in fullscreen, borderless windowed, and windowed modes;
 - Microsoft IME (Pinyin) works;
 - Third-party IMEs work (tested with Sogou only);
-- The IME window stays visible when switching input methods.
+- The IME window stays visible when switching input methods;
+- Writes a self-check log after startup, recording whether the plugin loaded and whether the environment variable took effect;
+- Shows as `OK` when used with `hoi4_plugin_doctor.dll` (Plugin Status).
 
 ## Notes
 
@@ -40,6 +42,19 @@ SetEnvironmentVariableW(L"SDL_IME_SHOW_UI", L"1");
 `version.dll` automatically loads `<game directory>\plugins\*.dll` very early during game startup, before SDL reads the hint. Therefore this setting only affects the current `hoi4.exe` process; it does not modify the registry and does not affect other programs.
 
 See [docs/TECHNICAL.md](docs/TECHNICAL.md) for details.
+
+## Self-check log
+
+The plugin creates the following directory and writes a log after loading:
+
+```text
+<game directory>\plugins\输入法修复 log\hoi4_ime_ui.log
+```
+
+The log is UTF-8 with BOM and is overwritten on every startup. It records `loaded=1`, the process PID, the DLL path, `SDL_IME_SHOW_UI` before/after values, `set=OK/FAIL`, `verify=OK/FAIL`, and `status=OK/FAIL`.
+
+- The log keeps only the most recent startup result;
+- If the log cannot be written, the environment-variable check still works and Plugin Status reports a warning with the reason.
 
 ## Directory structure
 
@@ -79,16 +94,23 @@ Notes:
 - `version.dll` is a transparent DLL proxy loader that enumerates and loads `<game directory>\plugins\*.dll`.
 - `version.dll` comes from the "钢4性能插件" (HOI4 Performance Plugin) mod. It is borrowed and redistributed as-is solely for its DLL proxy loading feature; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - If you already have the "钢4性能插件" mod installed, keep its `version.dll` and `hoi4_perf_accel.dll`, and simply place `hoi4_ime_ui.dll` in the same `plugins` folder — the two coexist. There is no need to overwrite `version.dll`.
+- The `plugins\输入法修复 log` folder is created automatically at startup;
+- With `hoi4_plugin_doctor.dll` installed, it reads the exported `Hoi4Plugin_GetStatus` function and shows `输入法修复已加载，SDL_IME_SHOW_UI=1 已应用到当前钢4进程`.
 
 ## Building
 
-The source is pure C with no CRT dependency (it only imports `DisableThreadLibraryCalls` and `SetEnvironmentVariableW` from `KERNEL32.dll`). It can be cross-compiled with zig:
+The source is pure C with no CRT dependency (only imports from `KERNEL32.dll`). It can be cross-compiled with zig:
 
 ```bash
 zig cc -target x86_64-windows-gnu -shared -O2 -nostdlib \
-  -Wl,--entry,DllMainCRTStartup -lkernel32 \
+  -fno-builtin -Wl,--entry,DllMainCRTStartup -lkernel32 \
   -o hoi4_ime_ui.dll src/hoi4_ime_ui.c
 ```
+
+## Version notes
+
+- The old release (tag `钢4输入法修复`) remains available; it only sets the environment variable, without a self-check log or status export;
+- This release adds the self-check log and `Hoi4Plugin_GetStatus` export.
 
 ## Third-party file notice
 
