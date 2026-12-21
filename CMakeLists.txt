@@ -5,7 +5,12 @@ if(NOT CMAKE_SYSTEM_NAME STREQUAL "Windows")
     message(FATAL_ERROR "hoi4_ime_ui must be built for Windows")
 endif()
 
-if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+# 交叉编译时部分 CMake 版本拿不到 CMAKE_SIZEOF_VOID_P，因此同时检查目标三元组。
+if(CMAKE_SIZEOF_VOID_P EQUAL 8 OR
+   CMAKE_C_COMPILER_TARGET MATCHES "^(x86_64|amd64)" OR
+   CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64)$")
+    # 64 位目标，继续。
+else()
     message(FATAL_ERROR "hoi4_ime_ui requires a 64-bit toolchain")
 endif()
 
