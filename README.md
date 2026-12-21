@@ -145,8 +145,8 @@ zig cc -target x86_64-windows-gnu -shared -O2 -nostdlib \
 
 ## 第三方文件声明
 
-发行包内的 `version.dll` 并非本项目原创，来源于《钢铁雄心4》「钢4性能插件」模组（HOI4 性能加速插件 / `hoi4_perf_accel`），本项目仅借鉴并原样分发其 DLL 代理加载特性；该文件不适用 MIT License。除 `version.dll` 外，本仓库其余源码、文档与 `hoi4_ime_ui.dll` 均为本项目原创。
+发行包内的 version.dll 并非本项目原创，来源于《钢铁雄心4》「钢4性能插件」模组（HOI4 性能加速插件 / hoi4_perf_accel），本项目仅借鉴并原样分发其 DLL 代理加载特性；该文件不适用 MIT License。除 version.dll 外，本仓库其余源码、文档与 hoi4_ime_ui.dll 均为本项目原创。
 
 ## 许可证
 
-本项目原创部分以 [MIT License](LICENSE) 开源；第三方文件 `version.dll` 不在 MIT 许可范围内。
+本项目原创部分以 [MIT License](LICENSE) 开源；第三方文件 version.dll 不在 MIT 许可范围内。
