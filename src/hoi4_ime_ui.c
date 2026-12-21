@@ -4,24 +4,74 @@
  * Copyright (c) 2026 COOOER
  *
  * Loaded by the version.dll proxy from the game's plugins directory.
- * Sets SDL_IME_SHOW_UI=1 in this process and verifies the result.
- * Writes a self-check log and exports Hoi4Plugin_GetStatus for status tools.
- * Does not change persistent user or system environment variables or
- * affect other processes.
- * This DLL has no CRT dependency and imports only KERNEL32.dll.
+ * Sets and verifies the process-local SDL hint, writes a startup log,
+ * and exports Hoi4Plugin_GetStatus for plugin status tools.
+ * No CRT dependency; imports only KERNEL32.dll.
  */
+
 typedef unsigned long DWORD;
 typedef unsigned short WORD;
 typedef unsigned short WCHAR;
 typedef int BOOL;
+typedef void *HANDLE;
 typedef void *HINSTANCE;
 typedef void *LPVOID;
-typedef void *HANDLE;
 
 typedef struct {
-    WORD wYear, wMonth, wDayOfWeek, wDay;
-    WORD wHour, wMinute, wSecond, wMilliseconds;
+    WORD year;
+    WORD month;
+    WORD day_of_week;
+    WORD day;
+    WORD hour;
+    WORD minute;
+    WORD second;
+    WORD milliseconds;
 } SYSTEMTIME;
+
+typedef struct {
+    int loaded;
+    int set_ok;
+    int verify_ok;
+    int log_ok;
+    DWORD set_error;
+    DWORD log_stage;
+    DWORD log_error;
+    DWORD process_id;
+    WCHAR dll_path[520];
+    WCHAR log_directory[600];
+    WCHAR log_path[640];
+    WCHAR value_before[32];
+    WCHAR value_after[32];
+} PluginState;
+
+typedef struct {
+    WCHAR *data;
+    DWORD length;
+    DWORD capacity;
+    int overflow;
+} WideBuilder;
+
+enum {
+    DLL_PROCESS_ATTACH = 1,
+    CP_UTF8 = 65001,
+    ENV_VALUE_CAPACITY = 32,
+    LOG_TEXT_CAPACITY = 2048,
+    LOG_UTF8_CAPACITY = 8192,
+    FILE_SHARE_READ = 1,
+    FILE_SHARE_WRITE = 2,
+    GENERIC_WRITE = 0x40000000,
+    CREATE_ALWAYS = 2,
+    FILE_ATTRIBUTE_NORMAL = 0x80,
+    LOG_STAGE_PATH = 1,
+    LOG_STAGE_CONVERT = 2,
+    LOG_STAGE_OPEN = 3,
+    LOG_STAGE_BOM = 4,
+    LOG_STAGE_BODY = 5
+};
+
+#define ENV_NAME L"SDL_IME_SHOW_UI"
+#define LOG_DIRECTORY_NAME L"hoi4_ime_ui_log"
+#define LOG_FILE_NAME L"hoi4_ime_ui.log"
 
 __declspec(dllimport) BOOL DisableThreadLibraryCalls(HINSTANCE);
 __declspec(dllimport) BOOL SetEnvironmentVariableW(const WCHAR *, const WCHAR *);
@@ -36,291 +86,296 @@ __declspec(dllimport) BOOL CloseHandle(HANDLE);
 __declspec(dllimport) int WideCharToMultiByte(unsigned int, DWORD, const WCHAR *, int, char *, int, const char *, BOOL *);
 __declspec(dllimport) DWORD GetLastError(void);
 
-#define CP_UTF8 65001u
-#define GENERIC_WRITE 0x40000000u
-#define FILE_SHARE_READ 0x00000001u
-#define FILE_SHARE_WRITE 0x00000002u
-#define CREATE_ALWAYS 2u
-#define FILE_ATTRIBUTE_NORMAL 0x80u
-
-#define ENV_NAME L"SDL_IME_SHOW_UI"
-#define LOG_DIR_NAME L"hoi4_ime_ui_log"
-#define LOG_FILE_NAME L"hoi4_ime_ui.log"
-
-static int g_loaded = 0;
-static int g_set_ok = 0;
-static int g_verify_ok = 0;
-static int g_log_ok = 0;
-static DWORD g_set_err = 0;
-static int g_log_stage = 0;
-static DWORD g_log_err = 0;
-static DWORD g_pid = 0;
-static WCHAR g_dll_path[520];
-static WCHAR g_log_dir[600];
-static WCHAR g_log_path[640];
-static WCHAR g_before[32];
-static WCHAR g_after[32];
-
 #if defined(_MSC_VER)
 #pragma function(memcpy)
 #define USED
 #else
 #define USED __attribute__((used))
 #endif
-/* CRT-free memory copy; GCC and Clang builds use -fno-builtin. */
-USED void *memcpy(void *dst, const void *src, unsigned long long n)
+
+/* GCC and Clang builds use -fno-builtin so this stays CRT-free. */
+USED void *memcpy(void *destination, const void *source, unsigned long long size)
 {
-    unsigned char *d = (unsigned char *)dst;
-    const unsigned char *s = (const unsigned char *)src;
-    while (n--) *d++ = *s++;
-    return dst;
+    unsigned char *out = (unsigned char *)destination;
+    const unsigned char *in = (const unsigned char *)source;
+
+    while (size != 0) {
+        *out++ = *in++;
+        --size;
+    }
+    return destination;
 }
 
-/* Minimal wide-string builder without CRT dependencies. */
-typedef struct {
-    WCHAR buf[2048];
-    DWORD len;
-} WBuf;
+static PluginState g_plugin;
+static WCHAR g_log_text[LOG_TEXT_CAPACITY];
+static char g_log_utf8[LOG_UTF8_CAPACITY];
 
-static void w_init(WBuf *b)
+static void builder_init(WideBuilder *builder, WCHAR *data, DWORD capacity)
 {
-    b->len = 0;
-    b->buf[0] = 0;
+    builder->data = data;
+    builder->length = 0;
+    builder->capacity = capacity;
+    builder->overflow = 0;
+    if (capacity != 0) data[0] = 0;
 }
 
-static void w_cat(WBuf *b, const WCHAR *s)
+static void builder_append_n(WideBuilder *builder, const WCHAR *text, DWORD count)
 {
-    while (*s && b->len + 1 < 2048) b->buf[b->len++] = *s++;
-    b->buf[b->len] = 0;
-}
+    DWORD index;
 
-static void w_cat_uint(WBuf *b, DWORD v)
-{
-    WCHAR tmp[16];
-    int n = 0;
-    if (v == 0) {
-        tmp[n++] = L'0';
-    } else {
-        while (v > 0 && n < 15) {
-            tmp[n++] = (WCHAR)(L'0' + (v % 10));
-            v /= 10;
+    for (index = 0; index < count && text[index] != 0; ++index) {
+        if (builder->length + 1 >= builder->capacity) {
+            builder->overflow = 1;
+            return;
         }
+        builder->data[builder->length++] = text[index];
     }
-    while (n > 0) {
-        WCHAR ch = tmp[--n];
-        if (b->len + 1 < 2048) b->buf[b->len++] = ch;
-    }
-    b->buf[b->len] = 0;
+    builder->data[builder->length] = 0;
 }
 
-static void w_cat_2(WBuf *b, WORD v)
+static void builder_append(WideBuilder *builder, const WCHAR *text)
 {
-    WCHAR ch = (WCHAR)(L'0' + ((v / 10) % 10));
-    if (b->len + 1 < 2048) b->buf[b->len++] = ch;
-    ch = (WCHAR)(L'0' + (v % 10));
-    if (b->len + 1 < 2048) b->buf[b->len++] = ch;
-    b->buf[b->len] = 0;
+    DWORD index = 0;
+
+    while (text[index] != 0) ++index;
+    builder_append_n(builder, text, index);
 }
 
-static void w_cat_time(WBuf *b)
+static void builder_append_number(WideBuilder *builder, DWORD value)
 {
-    SYSTEMTIME st;
-    GetLocalTime(&st);
-    w_cat(b, L"[");
-    w_cat_uint(b, st.wYear); w_cat(b, L"-"); w_cat_2(b, st.wMonth); w_cat(b, L"-"); w_cat_2(b, st.wDay);
-    w_cat(b, L" "); w_cat_2(b, st.wHour); w_cat(b, L":"); w_cat_2(b, st.wMinute); w_cat(b, L":"); w_cat_2(b, st.wSecond);
-    w_cat(b, L"] ");
-}
+    WCHAR digits[10];
+    DWORD count = 0;
 
-static DWORD w_len(const WCHAR *s)
-{
-    DWORD n = 0;
-    while (s[n]) n++;
-    return n;
-}
+    do {
+        digits[count++] = (WCHAR)(L'0' + value % 10);
+        value /= 10;
+    } while (value != 0 && count < 10);
 
-static WBuf g_w;
-static WBuf g_status_w;
-static char g_utf8[8192];
-static int write_self_log(void)
-{
-    WBuf *w = &g_w;
-    char *utf8 = g_utf8;
-    int n;
-    static const unsigned char bom[3] = { 0xEF, 0xBB, 0xBF };
-    HANDLE h;
-
-    w_init(w);
-    w_cat_time(w);
-    w_cat(w, L"输入法修复 hoi4_ime_ui.dll 已加载\r\n");
-    w_cat(w, L"loaded=1\r\n");
-    w_cat(w, L"pid="); w_cat_uint(w, g_pid); w_cat(w, L"\r\n");
-    w_cat(w, L"dll="); w_cat(w, g_dll_path[0] ? g_dll_path : L"(unknown)"); w_cat(w, L"\r\n");
-    w_cat(w, L"log="); w_cat(w, g_log_path[0] ? g_log_path : L"(unknown)"); w_cat(w, L"\r\n");
-    w_cat(w, L"variable="); w_cat(w, ENV_NAME); w_cat(w, L"\r\n");
-    w_cat(w, L"before=");
-    if (g_before[0]) w_cat(w, g_before); else w_cat(w, L"(未设置)");
-    w_cat(w, L"\r\n");
-    w_cat(w, L"set=");
-    if (g_set_ok) {
-        w_cat(w, L"OK\r\n");
-    } else {
-        w_cat(w, L"FAIL error="); w_cat_uint(w, g_set_err); w_cat(w, L"\r\n");
-    }
-    w_cat(w, L"after=");
-    if (g_after[0]) w_cat(w, g_after); else w_cat(w, L"(未设置)");
-    w_cat(w, L"\r\n");
-    w_cat(w, L"verify=");
-    w_cat(w, g_verify_ok ? L"OK\r\n" : L"FAIL\r\n");
-    w_cat(w, L"status=");
-    w_cat(w, (g_loaded && g_set_ok && g_verify_ok) ? L"OK\r\n" : L"FAIL\r\n");
-
-    n = WideCharToMultiByte(CP_UTF8, 0, w->buf, -1, utf8, (int)sizeof(g_utf8), 0, 0);
-    if (n <= 1) { g_log_stage = 1; g_log_err = GetLastError(); return 0; }
-
-    h = CreateFileW(g_log_path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                    0, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
-    if (h == (HANDLE)(long long)-1) { g_log_stage = 2; g_log_err = GetLastError(); return 0; }
-
-    {
-        DWORD written = 0;
-        BOOL ok = WriteFile(h, bom, 3, &written, 0) && written == 3;
-        if (!ok) { g_log_stage = 3; g_log_err = GetLastError(); CloseHandle(h); return 0; }
-        written = 0;
-        ok = WriteFile(h, utf8, (DWORD)(n - 1), &written, 0) && written == (DWORD)(n - 1);
-        if (!ok) { g_log_stage = 4; g_log_err = GetLastError(); CloseHandle(h); return 0; }
-        CloseHandle(h);
-        return 1;
+    while (count != 0) {
+        WCHAR digit = digits[--count];
+        builder_append_n(builder, &digit, 1);
     }
 }
 
-static void init_check(HINSTANCE hinst)
+static void builder_append_two_digits(WideBuilder *builder, WORD value)
 {
-    DWORD n, len, keep, i;
-    BOOL set_ok;
-    DWORD after_len;
+    WCHAR digits[2];
 
-    g_loaded = 1;
-    g_pid = GetCurrentProcessId();
-
-    n = GetModuleFileNameW(hinst, g_dll_path, 520);
-    if (n == 0 || n >= 520) g_dll_path[0] = 0;
-    else g_dll_path[n] = 0;
-
-    /* Record the previous value. */
-    g_before[0] = 0;
-    n = GetEnvironmentVariableW(ENV_NAME, g_before, 32);
-    if (n == 0 || n >= 32) g_before[0] = 0;
-    else g_before[n] = 0;
-
-    /* Set the variable for this process only. */
-    set_ok = SetEnvironmentVariableW(ENV_NAME, L"1");
-    g_set_ok = set_ok ? 1 : 0;
-    if (!set_ok) g_set_err = GetLastError();
-
-    /* Read it back to verify the value in the current HOI4 process. */
-    g_after[0] = 0;
-    after_len = GetEnvironmentVariableW(ENV_NAME, g_after, 32);
-    if (after_len == 0 || after_len >= 32) {
-        g_after[0] = 0;
-        g_verify_ok = 0;
-    } else {
-        g_after[after_len] = 0;
-        g_verify_ok = (after_len == 1 && g_after[0] == L'1') ? 1 : 0;
-    }
-
-    /* Log path: <DLL directory>\hoi4_ime_ui_log\hoi4_ime_ui.log. */
-    g_log_dir[0] = 0;
-    g_log_path[0] = 0;
-    if (g_dll_path[0]) {
-        len = w_len(g_dll_path);
-        keep = len;
-        while (keep > 0 && g_dll_path[keep - 1] != L'\\' && g_dll_path[keep - 1] != L'/') keep--;
-        if (keep > 0) {
-            DWORD pos = 0;
-            for (i = 0; i < keep && pos + 1 < 600; i++) g_log_dir[pos++] = g_dll_path[i];
-            {
-                const WCHAR *suffix = LOG_DIR_NAME;
-                while (*suffix && pos + 1 < 600) g_log_dir[pos++] = *suffix++;
-            }
-            g_log_dir[pos] = 0;
-            CreateDirectoryW(g_log_dir, 0);
-
-            pos = 0;
-            for (i = 0; g_log_dir[i] && pos + 1 < 640; i++) g_log_path[pos++] = g_log_dir[i];
-            if (pos + 1 < 640) g_log_path[pos++] = L'\\';
-            {
-                const WCHAR *suffix = LOG_FILE_NAME;
-                while (*suffix && pos + 1 < 640) g_log_path[pos++] = *suffix++;
-            }
-            g_log_path[pos] = 0;
-        }
-    }
-
-    if (g_log_path[0]) g_log_ok = write_self_log();
-    else g_log_ok = 0;
+    digits[0] = (WCHAR)(L'0' + (value / 10) % 10);
+    digits[1] = (WCHAR)(L'0' + value % 10);
+    builder_append_n(builder, digits, 2);
 }
 
-BOOL DllMain(HINSTANCE hinst, DWORD reason, LPVOID reserved)
+static void builder_append_time(WideBuilder *builder)
+{
+    SYSTEMTIME time;
+
+    GetLocalTime(&time);
+    builder_append(builder, L"[");
+    builder_append_number(builder, time.year);
+    builder_append(builder, L"-");
+    builder_append_two_digits(builder, time.month);
+    builder_append(builder, L"-");
+    builder_append_two_digits(builder, time.day);
+    builder_append(builder, L" ");
+    builder_append_two_digits(builder, time.hour);
+    builder_append(builder, L":");
+    builder_append_two_digits(builder, time.minute);
+    builder_append(builder, L":");
+    builder_append_two_digits(builder, time.second);
+    builder_append(builder, L"] ");
+}
+
+static int read_environment(WCHAR *value, DWORD capacity)
+{
+    DWORD length = GetEnvironmentVariableW(ENV_NAME, value, capacity);
+
+    if (length == 0 || length >= capacity) {
+        value[0] = 0;
+        return 0;
+    }
+    value[length] = 0;
+    return 1;
+}
+
+static int value_is_enabled(const WCHAR *value)
+{
+    return value[0] == L'1' && value[1] == 0;
+}
+
+static int build_log_paths(HINSTANCE module)
+{
+    DWORD path_length = GetModuleFileNameW(module, g_plugin.dll_path, 520);
+    DWORD directory_length;
+    WideBuilder directory;
+    WideBuilder log_path;
+
+    if (path_length == 0 || path_length >= 520) return 0;
+    g_plugin.dll_path[path_length] = 0;
+
+    directory_length = path_length;
+    while (directory_length != 0 &&
+           g_plugin.dll_path[directory_length - 1] != L'\\' &&
+           g_plugin.dll_path[directory_length - 1] != L'/') {
+        --directory_length;
+    }
+    if (directory_length == 0) return 0;
+
+    builder_init(&directory, g_plugin.log_directory, 600);
+    builder_append_n(&directory, g_plugin.dll_path, directory_length);
+    builder_append(&directory, LOG_DIRECTORY_NAME);
+    if (directory.overflow) return 0;
+
+    builder_init(&log_path, g_plugin.log_path, 640);
+    builder_append(&log_path, g_plugin.log_directory);
+    builder_append(&log_path, L"\\");
+    builder_append(&log_path, LOG_FILE_NAME);
+    return !log_path.overflow;
+}
+
+static void format_log(void)
+{
+    WideBuilder log;
+
+    builder_init(&log, g_log_text, LOG_TEXT_CAPACITY);
+    builder_append_time(&log);
+    builder_append(&log, L"HOI4 IME Fix: hoi4_ime_ui.dll loaded\r\n");
+    builder_append(&log, L"loaded=1\r\npid=");
+    builder_append_number(&log, g_plugin.process_id);
+    builder_append(&log, L"\r\ndll=");
+    builder_append(&log, g_plugin.dll_path[0] ? g_plugin.dll_path : L"(unknown)");
+    builder_append(&log, L"\r\nlog=");
+    builder_append(&log, g_plugin.log_path[0] ? g_plugin.log_path : L"(unknown)");
+    builder_append(&log, L"\r\nvariable=");
+    builder_append(&log, ENV_NAME);
+    builder_append(&log, L"\r\nbefore=");
+    builder_append(&log, g_plugin.value_before[0] ? g_plugin.value_before : L"<unset>");
+    builder_append(&log, L"\r\nset=");
+    builder_append(&log, g_plugin.set_ok ? L"OK" : L"FAIL");
+    if (!g_plugin.set_ok) {
+        builder_append(&log, L" error=");
+        builder_append_number(&log, g_plugin.set_error);
+    }
+    builder_append(&log, L"\r\nafter=");
+    builder_append(&log, g_plugin.value_after[0] ? g_plugin.value_after : L"<unset>");
+    builder_append(&log, L"\r\nverify=");
+    builder_append(&log, g_plugin.verify_ok ? L"OK" : L"FAIL");
+    builder_append(&log, L"\r\nstatus=");
+    builder_append(&log, g_plugin.set_ok && g_plugin.verify_ok ? L"OK\r\n" : L"FAIL\r\n");
+}
+
+static int write_exact(HANDLE file, const void *data, DWORD size, DWORD stage)
+{
+    DWORD written = 0;
+
+    if (WriteFile(file, data, size, &written, 0) && written == size) return 1;
+    g_plugin.log_stage = stage;
+    g_plugin.log_error = GetLastError();
+    return 0;
+}
+
+static int write_self_check_log(void)
+{
+    static const unsigned char utf8_bom[3] = { 0xEF, 0xBB, 0xBF };
+    int byte_count;
+    HANDLE file;
+
+    format_log();
+    byte_count = WideCharToMultiByte(CP_UTF8, 0, g_log_text, -1,
+                                     g_log_utf8, LOG_UTF8_CAPACITY, 0, 0);
+    if (byte_count <= 1) {
+        g_plugin.log_stage = LOG_STAGE_CONVERT;
+        g_plugin.log_error = GetLastError();
+        return 0;
+    }
+
+    file = CreateFileW(g_plugin.log_path, GENERIC_WRITE,
+                       FILE_SHARE_READ | FILE_SHARE_WRITE, 0, CREATE_ALWAYS,
+                       FILE_ATTRIBUTE_NORMAL, 0);
+    if (file == (HANDLE)(long long)-1) {
+        g_plugin.log_stage = LOG_STAGE_OPEN;
+        g_plugin.log_error = GetLastError();
+        return 0;
+    }
+
+    if (!write_exact(file, utf8_bom, 3, LOG_STAGE_BOM) ||
+        !write_exact(file, g_log_utf8, (DWORD)(byte_count - 1), LOG_STAGE_BODY)) {
+        CloseHandle(file);
+        return 0;
+    }
+    CloseHandle(file);
+    return 1;
+}
+
+static void initialize_plugin(HINSTANCE module)
+{
+    g_plugin.loaded = 1;
+    g_plugin.process_id = GetCurrentProcessId();
+    read_environment(g_plugin.value_before, ENV_VALUE_CAPACITY);
+
+    g_plugin.set_ok = SetEnvironmentVariableW(ENV_NAME, L"1") != 0;
+    if (!g_plugin.set_ok) g_plugin.set_error = GetLastError();
+
+    read_environment(g_plugin.value_after, ENV_VALUE_CAPACITY);
+    g_plugin.verify_ok = value_is_enabled(g_plugin.value_after);
+
+    if (!build_log_paths(module)) {
+        g_plugin.log_stage = LOG_STAGE_PATH;
+        g_plugin.log_error = GetLastError();
+        return;
+    }
+    CreateDirectoryW(g_plugin.log_directory, 0);
+    g_plugin.log_ok = write_self_check_log();
+}
+
+static int write_status(const WCHAR *message, char *output, int capacity, int status)
+{
+    if (WideCharToMultiByte(CP_UTF8, 0, message, -1, output, capacity, 0, 0) <= 0) {
+        output[0] = 0;
+        return 2;
+    }
+    return status;
+}
+
+__declspec(dllexport) int __cdecl Hoi4Plugin_GetStatus(char *output, int capacity)
+{
+    WCHAR current_value[ENV_VALUE_CAPACITY];
+    WCHAR warning[192];
+    WideBuilder message;
+
+    if (output == 0 || capacity <= 0) return 2;
+    if (!g_plugin.loaded) return write_status(L"IME fix is not initialized", output, capacity, 2);
+    if (!g_plugin.set_ok) return write_status(L"IME fix could not set SDL_IME_SHOW_UI", output, capacity, 1);
+
+    read_environment(current_value, ENV_VALUE_CAPACITY);
+    if (!g_plugin.verify_ok || !value_is_enabled(current_value)) {
+        return write_status(L"SDL_IME_SHOW_UI is not set for this HOI4 process", output, capacity, 1);
+    }
+    if (g_plugin.log_ok) {
+        return write_status(L"IME fix loaded; SDL_IME_SHOW_UI=1 is set for this HOI4 process",
+                            output, capacity, 0);
+    }
+
+    builder_init(&message, warning, 192);
+    builder_append(&message, L"SDL_IME_SHOW_UI=1 is set, but the self-check log failed (stage=");
+    builder_append_number(&message, g_plugin.log_stage);
+    builder_append(&message, L", error=");
+    builder_append_number(&message, g_plugin.log_error);
+    builder_append(&message, L")");
+    return write_status(warning, output, capacity, 1);
+}
+
+BOOL DllMain(HINSTANCE module, DWORD reason, LPVOID reserved)
 {
     (void)reserved;
-    if (reason == 1 /* DLL_PROCESS_ATTACH */) {
-        DisableThreadLibraryCalls(hinst);
-        init_check(hinst);
+    if (reason == DLL_PROCESS_ATTACH) {
+        DisableThreadLibraryCalls(module);
+        initialize_plugin(module);
     }
     return 1;
 }
 
-/* Returns 0 for success, 1 for a warning, and 2 for invalid state or arguments. */
-__declspec(dllexport) int __cdecl Hoi4Plugin_GetStatus(char *buf, int cap)
+BOOL DllMainCRTStartup(HINSTANCE module, DWORD reason, LPVOID reserved)
 {
-    WCHAR after[32];
-    DWORD n;
-    int live_ok;
-    const WCHAR *msg;
-    int rc;
-
-    if (!buf || cap <= 0) return 2;
-
-    after[0] = 0;
-    n = GetEnvironmentVariableW(ENV_NAME, after, 32);
-    if (n > 0 && n < 32) after[n] = 0;
-    else after[0] = 0;
-    live_ok = (n == 1 && after[0] == L'1') ? 1 : 0;
-
-    if (!g_loaded) {
-        msg = L"IME fix is not initialized";
-        rc = 2;
-    } else if (!g_set_ok) {
-        msg = L"IME fix loaded, but setting SDL_IME_SHOW_UI failed";
-        rc = 1;
-    } else if (!live_ok || !g_verify_ok) {
-        msg = L"IME fix loaded, but SDL_IME_SHOW_UI is not set for HOI4";
-        rc = 1;
-    } else if (!g_log_ok) {
-        WBuf *mb = &g_status_w;
-        w_init(mb);
-        w_cat(mb, L"IME fix loaded and SDL_IME_SHOW_UI=1 is set, but the self-check log failed (stage=");
-        w_cat_uint(mb, (DWORD)g_log_stage);
-        w_cat(mb, L",err=");
-        w_cat_uint(mb, g_log_err);
-        w_cat(mb, L")");
-        msg = mb->buf;
-        rc = 1;
-    } else {
-        msg = L"IME fix loaded; SDL_IME_SHOW_UI=1 is set for this HOI4 process";
-        rc = 0;
-    }
-
-    if (WideCharToMultiByte(CP_UTF8, 0, msg, -1, buf, cap, 0, 0) <= 0) {
-        buf[0] = 0;
-    }
-    buf[cap - 1] = 0;
-    return rc;
-}
-
-/* Minimal entry point without a CRT; the linker sets AddressOfEntryPoint to it. */
-BOOL DllMainCRTStartup(HINSTANCE hinst, DWORD reason, LPVOID reserved)
-{
-    return DllMain(hinst, reason, reserved);
+    return DllMain(module, reason, reserved);
 }
