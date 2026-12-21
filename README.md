@@ -32,7 +32,7 @@
 
 《钢铁雄心4》使用静态链接的 SDL2，exe 内包含 `SDL_IME_SHOW_UI` 提示项，且默认关闭。关闭时 SDL2 只把组字/上屏文字送进游戏，不显示系统输入法 UI，于是出现“能盲打但看不到候选框”。
 
-本项目的 `hoi4_ime_ui.dll` 在 `DllMain` 的 `DLL_PROCESS_ATTACH` 阶段：
+本项目的 hoi4_ime_ui.dll 在 DllMain 的 DLL_PROCESS_ATTACH 阶段：
 
 1. 在当前 `hoi4.exe` 进程环境中设置 `SDL_IME_SHOW_UI=1`；
 2. 回读环境变量，确认设置已生效；
