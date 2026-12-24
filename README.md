@@ -23,7 +23,7 @@
 - 输入法的广告、理论上其他软件的弹窗可能也会显示。
 
 - 日志内set=OK、after=1、verify=OK、status=OK，才表明本插件效果生效，若不生效请检查日志日志文件是否都为ok，是否after=1。
-- 如果没有日志，请检查dll版本是否为最新版本，最新版本不输出日志的唯一可能是本插件未被加载，可通过 `plugins` 文件夹内判定插件有没有被加载。 `钢4性能加速插件` 被加载时会生成相关文件，如：hoi4_perf_accel.log、hoi4_startup_manifest.bin、hoi4_sigs_XXX.cache。 `plugins` 内都没有相关文件，那么就是 `version.dll` 未被游戏加载，请检查游戏根目录是否有 `version.dll`。
+- 如果没有日志，请检查dll版本是否为最新版本，最新版本不输出日志的唯一可能是本插件未被加载，可通过 plugins 文件夹内判定插件有没有被加载。 钢4性能加速插件被加载时会生成相关文件，如：hoi4_perf_accel.log、hoi4_startup_manifest.bin、hoi4_sigs_XXX.cache。plugins内都没有相关文件，那么就是version.dll未被游戏加载，请检查游戏根目录是否有version.dll。
 - 不会修改游戏文件、不改多人联机协议，理论上兼容性良好，不会与mod冲突。
 
 ## 已知问题
