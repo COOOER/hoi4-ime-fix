@@ -38,7 +38,7 @@ jobs:
             https://github.com/nsYW/HOI4-Perf-Accelerator/releases/download/v1.2.3/HOI4-Perf-Accelerator-win64.zip \
             --output "$upstream_archive"
           printf '%s  %s\n' \
-            '3dccf515f8e329caeddd4a6d03f2100d7ff366ba4effb457dae890ad8df3e6f0' "$upstream_archive" | sha256sum --check
+            '3de2e41e344dd098ac3bf519c29cadd97fcb606afda274b07bb9ee831fffd606' "$upstream_archive" | sha256sum --check
           unzip -p "$upstream_archive" version.dll > dist/version.dll
           test -s dist/version.dll
           curl --fail --location --silent --show-error --retry 5 --retry-all-errors --connect-timeout 20 --max-time 180 \
