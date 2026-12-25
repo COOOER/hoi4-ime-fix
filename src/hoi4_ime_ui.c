@@ -42,6 +42,8 @@ typedef struct {
     int ime_candidate_hook;
     int ime_composition_hook;
     int ime_position_ok;
+    int config_state;
+    int follow_mouse;
     DWORD set_error;
     DWORD log_stage;
     DWORD log_error;
@@ -50,6 +52,7 @@ typedef struct {
     WCHAR dll_path[520];
     WCHAR log_directory[600];
     WCHAR log_path[640];
+    WCHAR config_path[640];
     WCHAR value_before[32];
     WCHAR value_after[32];
 } PluginState;
@@ -112,7 +115,11 @@ enum {
     FILE_SHARE_WRITE = 2,
     GENERIC_WRITE = 0x40000000,
     CREATE_ALWAYS = 2,
+    OPEN_EXISTING = 3,
     FILE_ATTRIBUTE_NORMAL = 0x80,
+    CONFIG_STATE_DEFAULT = 0,
+    CONFIG_STATE_LOADED = 1,
+    CONFIG_STATE_CREATED = 2,
     PAGE_EXECUTE_READWRITE = 0x40,
     CFS_RECT = 0x0001,
     CFS_POINT = 0x0002,
@@ -128,8 +135,10 @@ enum {
 };
 
 #define ENV_NAME L"SDL_IME_SHOW_UI"
-#define LOG_DIRECTORY_NAME L"hoi4_ime_ui_log"
+#define LOG_DIRECTORY_NAME L"hoi4_ime_ui"
 #define LOG_FILE_NAME L"hoi4_ime_ui.log"
+#define CONFIG_FILE_NAME L"config.ini"
+#define GENERIC_READ_VALUE 0x80000000u
 
 typedef void (*FarProc)(void);
 
@@ -146,6 +155,7 @@ __declspec(dllimport) void GetLocalTime(SYSTEMTIME *);
 __declspec(dllimport) BOOL CreateDirectoryW(const WCHAR *, LPVOID);
 __declspec(dllimport) HANDLE CreateFileW(const WCHAR *, DWORD, DWORD, LPVOID, DWORD, DWORD, HANDLE);
 __declspec(dllimport) BOOL WriteFile(HANDLE, const void *, DWORD, DWORD *, LPVOID);
+__declspec(dllimport) BOOL ReadFile(HANDLE, void *, DWORD, DWORD *, LPVOID);
 __declspec(dllimport) BOOL CloseHandle(HANDLE);
 __declspec(dllimport) int WideCharToMultiByte(unsigned int, DWORD, const WCHAR *, int, char *, int, const char *, BOOL *);
 __declspec(dllimport) DWORD GetLastError(void);
@@ -181,6 +191,7 @@ USED void *memcpy(void *destination, const void *source, unsigned long long size
 static PluginState g_plugin;
 static WCHAR g_log_text[LOG_TEXT_CAPACITY];
 static char g_log_utf8[LOG_UTF8_CAPACITY];
+static char g_config_buffer[4097];
 
 static void builder_init(WideBuilder *builder, WCHAR *data, DWORD capacity)
 {
@@ -611,12 +622,128 @@ static void install_ime_position_hooks(void)
     g_plugin.ime_position_ok = g_plugin.ime_candidate_hook && g_plugin.ime_composition_hook;
 }
 
-static int build_log_paths(HINSTANCE module)
+static int text_equal_n_ci(const char *text, DWORD length, const char *word)
+{
+    DWORD index = 0;
+
+    while (index < length && word[index] != 0) {
+        unsigned char a = (unsigned char)text[index];
+        unsigned char b = (unsigned char)word[index];
+        if (a >= 'A' && a <= 'Z') a = (unsigned char)(a + ('a' - 'A'));
+        if (b >= 'A' && b <= 'Z') b = (unsigned char)(b + ('a' - 'A'));
+        if (a != b) return 0;
+        ++index;
+    }
+    return index == length && word[index] == 0;
+}
+
+static const char g_default_config_text[] =
+    "\xEF\xBB\xBF"
+    "[ime]\r\n"
+    "; 候选框跟随鼠标：yes=启用，no=关闭（默认 yes）\r\n"
+    "follow_mouse=yes\r\n";
+
+static void parse_follow_mouse(const char *data, DWORD size, int *value_out)
+{
+    DWORD index = 0;
+
+    if (size >= 3 &&
+        (unsigned char)data[0] == 0xEF &&
+        (unsigned char)data[1] == 0xBB &&
+        (unsigned char)data[2] == 0xBF) {
+        index = 3;
+    }
+    while (index < size) {
+        DWORD line_start = index;
+        DWORD line_end;
+        DWORD pos;
+
+        while (index < size && data[index] != '\n') ++index;
+        line_end = index;
+        if (index < size) ++index;
+        if (line_end > line_start && data[line_end - 1] == '\r') --line_end;
+
+        pos = line_start;
+        while (pos < line_end && (data[pos] == ' ' || data[pos] == '\t')) ++pos;
+        if (pos >= line_end || data[pos] == ';' || data[pos] == '#' || data[pos] == '[') continue;
+
+        {
+            DWORD key_start = pos;
+            DWORD key_end;
+            DWORD value_start;
+            DWORD value_end;
+
+            while (pos < line_end && data[pos] != '=' &&
+                   data[pos] != ' ' && data[pos] != '\t') ++pos;
+            key_end = pos;
+            while (pos < line_end && (data[pos] == ' ' || data[pos] == '\t')) ++pos;
+            if (pos >= line_end || data[pos] != '=') continue;
+            ++pos;
+            while (pos < line_end && (data[pos] == ' ' || data[pos] == '\t')) ++pos;
+            value_start = pos;
+            while (pos < line_end && data[pos] != ' ' && data[pos] != '\t' &&
+                   data[pos] != ';' && data[pos] != '#') ++pos;
+            value_end = pos;
+
+            if (key_end - key_start != 12 ||
+                !text_equal_n_ci(data + key_start, 12, "follow_mouse")) continue;
+            if (text_equal_n_ci(data + value_start, value_end - value_start, "yes")) {
+                *value_out = 1;
+            } else if (text_equal_n_ci(data + value_start, value_end - value_start, "no")) {
+                *value_out = 0;
+            }
+        }
+    }
+}
+
+static int write_default_config(void)
+{
+    HANDLE file;
+    DWORD total = (DWORD)(sizeof(g_default_config_text) - 1);
+    DWORD written = 0;
+    int ok = 0;
+
+    file = CreateFileW(g_plugin.config_path, GENERIC_WRITE,
+                       FILE_SHARE_READ | FILE_SHARE_WRITE, 0, CREATE_ALWAYS,
+                       FILE_ATTRIBUTE_NORMAL, 0);
+    if (file == (HANDLE)(long long)-1) return 0;
+    if (WriteFile(file, g_default_config_text, total, &written, 0) && written == total) ok = 1;
+    CloseHandle(file);
+    return ok;
+}
+
+static void load_follow_mouse_config(void)
+{
+    DWORD read_count = 0;
+    HANDLE file;
+
+    g_plugin.config_state = CONFIG_STATE_DEFAULT;
+    g_plugin.follow_mouse = 1; /* 配置文件缺失、读取失败或未写该键时默认启用 */
+
+    file = CreateFileW(g_plugin.config_path, GENERIC_READ_VALUE,
+                       FILE_SHARE_READ | FILE_SHARE_WRITE, 0, OPEN_EXISTING,
+                       FILE_ATTRIBUTE_NORMAL, 0);
+    if (file == (HANDLE)(long long)-1) {
+        if (GetLastError() == 2 && write_default_config()) {
+            g_plugin.config_state = CONFIG_STATE_CREATED;
+        }
+        return;
+    }
+    if (ReadFile(file, g_config_buffer, 4096, &read_count, 0)) {
+        g_plugin.config_state = CONFIG_STATE_LOADED;
+        g_config_buffer[read_count] = 0;
+        parse_follow_mouse(g_config_buffer, read_count, &g_plugin.follow_mouse);
+    }
+    CloseHandle(file);
+}
+
+static int build_data_paths(HINSTANCE module)
 {
     DWORD path_length = GetModuleFileNameW(module, g_plugin.dll_path, 520);
     DWORD directory_length;
     WideBuilder directory;
     WideBuilder log_path;
+    WideBuilder config_path;
 
     if (path_length == 0 || path_length >= 520) return 0;
     g_plugin.dll_path[path_length] = 0;
@@ -638,7 +765,12 @@ static int build_log_paths(HINSTANCE module)
     builder_append(&log_path, g_plugin.log_directory);
     builder_append(&log_path, L"\\");
     builder_append(&log_path, LOG_FILE_NAME);
-    return !log_path.overflow;
+
+    builder_init(&config_path, g_plugin.config_path, 640);
+    builder_append(&config_path, g_plugin.log_directory);
+    builder_append(&config_path, L"\\");
+    builder_append(&config_path, CONFIG_FILE_NAME);
+    return !log_path.overflow && !config_path.overflow;
 }
 
 static void format_log(void)
@@ -654,6 +786,18 @@ static void format_log(void)
     builder_append(&log, g_plugin.dll_path[0] ? g_plugin.dll_path : L"(未知)");
     builder_append(&log, L"\r\nlog=");
     builder_append(&log, g_plugin.log_path[0] ? g_plugin.log_path : L"(未知)");
+    builder_append(&log, L"\r\nconfig=");
+    builder_append(&log, g_plugin.config_path[0] ? g_plugin.config_path : L"(未知)");
+    builder_append(&log, L"\r\nconfig_state=");
+    if (g_plugin.config_state == CONFIG_STATE_LOADED) {
+        builder_append(&log, L"loaded");
+    } else if (g_plugin.config_state == CONFIG_STATE_CREATED) {
+        builder_append(&log, L"created");
+    } else {
+        builder_append(&log, L"default");
+    }
+    builder_append(&log, L"\r\nfollow_mouse=");
+    builder_append(&log, g_plugin.follow_mouse ? L"yes" : L"no");
     builder_append(&log, L"\r\nvariable=");
     builder_append(&log, ENV_NAME);
     builder_append(&log, L"\r\nbefore=");
@@ -669,14 +813,18 @@ static void format_log(void)
     builder_append(&log, L"\r\nverify=");
     builder_append(&log, g_plugin.verify_ok ? L"OK" : L"FAIL");
     builder_append(&log, L"\r\nime_position=");
-    builder_append(&log, g_plugin.ime_position_ok ? L"OK" : L"FAIL");
-    builder_append(&log, L" candidate=");
-    builder_append_number(&log, (DWORD)g_plugin.ime_candidate_hook);
-    builder_append(&log, L" composition=");
-    builder_append_number(&log, (DWORD)g_plugin.ime_composition_hook);
-    if (!g_plugin.ime_position_ok && g_plugin.ime_error != 0) {
-        builder_append(&log, L" error=");
-        builder_append_number(&log, g_plugin.ime_error);
+    if (!g_plugin.follow_mouse) {
+        builder_append(&log, L"DISABLED candidate=0 composition=0");
+    } else {
+        builder_append(&log, g_plugin.ime_position_ok ? L"OK" : L"FAIL");
+        builder_append(&log, L" candidate=");
+        builder_append_number(&log, (DWORD)g_plugin.ime_candidate_hook);
+        builder_append(&log, L" composition=");
+        builder_append_number(&log, (DWORD)g_plugin.ime_composition_hook);
+        if (!g_plugin.ime_position_ok && g_plugin.ime_error != 0) {
+            builder_append(&log, L" error=");
+            builder_append_number(&log, g_plugin.ime_error);
+        }
     }
     builder_append(&log, L"\r\nstatus=");
     builder_append(&log, g_plugin.set_ok && g_plugin.verify_ok ? L"OK\r\n" : L"FAIL\r\n");
@@ -737,14 +885,16 @@ static void initialize_plugin(HINSTANCE module)
     read_environment(g_plugin.value_after, ENV_VALUE_CAPACITY);
     g_plugin.verify_ok = value_is_enabled(g_plugin.value_after);
 
-    install_ime_position_hooks();
-
-    if (!build_log_paths(module)) {
+    if (!build_data_paths(module)) {
         g_plugin.log_stage = LOG_STAGE_PATH;
         g_plugin.log_error = GetLastError();
+        g_plugin.follow_mouse = 1;
+        install_ime_position_hooks();
         return;
     }
     CreateDirectoryW(g_plugin.log_directory, 0);
+    load_follow_mouse_config();
+    if (g_plugin.follow_mouse) install_ime_position_hooks();
     g_plugin.log_ok = write_self_check_log();
 }
 
@@ -772,21 +922,28 @@ __declspec(dllexport) int __cdecl Hoi4Plugin_GetStatus(char *output, int capacit
         return write_status(L"输入法修复已加载，但 SDL_IME_SHOW_UI 未应用到钢4进程", output, capacity, 1);
     }
 
-    if (g_plugin.log_ok && g_plugin.ime_position_ok) {
-        return write_status(L"输入法修复已加载，SDL_IME_SHOW_UI=1 已应用到当前钢4进程，候选框跟随鼠标已启用",
-                            output, capacity, 0);
-    }
+    if (!g_plugin.follow_mouse) {
+        if (g_plugin.log_ok) {
+            return write_status(L"输入法修复已加载，SDL_IME_SHOW_UI=1 已应用到当前钢4进程，候选框跟随鼠标已关闭（config.ini follow_mouse=no）",
+                                output, capacity, 0);
+        }
+    } else {
+        if (g_plugin.log_ok && g_plugin.ime_position_ok) {
+            return write_status(L"输入法修复已加载，SDL_IME_SHOW_UI=1 已应用到当前钢4进程，候选框跟随鼠标已启用",
+                                output, capacity, 0);
+        }
 
-    if (!g_plugin.ime_position_ok) {
-        builder_init(&message, warning, 320);
-        builder_append(&message, L"输入法修复已加载，SDL_IME_SHOW_UI=1 已生效，但候选框跟随鼠标初始化失败(candidate=");
-        builder_append_number(&message, (DWORD)g_plugin.ime_candidate_hook);
-        builder_append(&message, L",composition=");
-        builder_append_number(&message, (DWORD)g_plugin.ime_composition_hook);
-        builder_append(&message, L",err=");
-        builder_append_number(&message, g_plugin.ime_error);
-        builder_append(&message, L")");
-        return write_status(warning, output, capacity, 1);
+        if (!g_plugin.ime_position_ok) {
+            builder_init(&message, warning, 320);
+            builder_append(&message, L"输入法修复已加载，SDL_IME_SHOW_UI=1 已生效，但候选框跟随鼠标初始化失败(candidate=");
+            builder_append_number(&message, (DWORD)g_plugin.ime_candidate_hook);
+            builder_append(&message, L",composition=");
+            builder_append_number(&message, (DWORD)g_plugin.ime_composition_hook);
+            builder_append(&message, L",err=");
+            builder_append_number(&message, g_plugin.ime_error);
+            builder_append(&message, L")");
+            return write_status(warning, output, capacity, 1);
+        }
     }
 
     builder_init(&message, warning, 320);

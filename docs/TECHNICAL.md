@@ -14,19 +14,35 @@
 1. `version.dll`（第三方代理加载器）在游戏启动早期枚举 `<游戏目录>\plugins\*.dll` 并 `LoadLibrary` 本插件；
 2. 本插件在 `DllMain(DLL_PROCESS_ATTACH)` 中调用 `SetEnvironmentVariableW(L"SDL_IME_SHOW_UI", L"1")`；
 3. 立即调用 `GetEnvironmentVariableW` 回读，确认当前进程环境块中的值为 `1`；
-4. 解析主模块 PE 导入表，定位 `IMM32.dll` 的 IAT 槽，将 `ImmSetCandidateWindow` 与 `ImmSetCompositionWindow` 替换为本插件的包装函数（只改内存 IAT，不修改磁盘上的 `hoi4.exe`）；
-5. 包装函数只在原始调用传入 `ptCurrentPos=(0,0)` 时接管：通过 `GetCursorPos` 取鼠标位置，鼠标在游戏客户区内时把候选框放到鼠标右下方约 `(+16,+20)` 像素处，并按显示器工作区翻转/夹紧；鼠标不在窗口内时使用窗口中心；
-6. 在 `<游戏目录>\plugins\hoi4_ime_ui_log\hoi4_ime_ui.log` 写入自检日志（UTF-8 带 BOM，覆盖写入）；
-7. 导出 `Hoi4Plugin_GetStatus`，供 `hoi4_plugin_doctor.dll`（插件状态）直接调用。
+4. 创建 `<DLL 所在目录>\hoi4_ime_ui\` 目录，读取其中 `config.ini` 的 `[ime] follow_mouse=yes/no`（文件缺失时自动生成默认 `yes`；`no` 时跳过第 5 步的 Hook 安装）；
+5. 当 `follow_mouse=yes` 时，解析主模块 PE 导入表，定位 `IMM32.dll` 的 IAT 槽，将 `ImmSetCandidateWindow` 与 `ImmSetCompositionWindow` 替换为本插件的包装函数（只改内存 IAT，不修改磁盘上的 `hoi4.exe`）；
+6. 包装函数只在原始调用传入 `ptCurrentPos=(0,0)` 时接管：通过 `GetCursorPos` 取鼠标位置，鼠标在游戏客户区内时把候选框放到鼠标右下方约 `(+16,+20)` 像素处，并按显示器工作区翻转/夹紧；鼠标不在窗口内时使用窗口中心；
+7. 在 `<游戏目录>\plugins\hoi4_ime_ui\hoi4_ime_ui.log` 写入自检日志（UTF-8 带 BOM，覆盖写入）；
+8. 导出 `Hoi4Plugin_GetStatus`，供 `hoi4_plugin_doctor.dll`（插件状态）直接调用。
 
 该环境变量只修改当前 `hoi4.exe` 进程的环境块，随后 SDL2 初始化时读取 hint 得到 `1`，恢复显示系统输入法 UI。IAT Hook 同样只在当前进程内存中生效，不会修改游戏文件、不写注册表、不修改系统/用户环境变量，也不影响其他 SDL2 程序。插件仍只导入 `KERNEL32.dll`，`user32.dll` 函数在首次需要定位时惰性解析。
 
+## 配置文件
+
+数据目录固定为 `<DLL 所在目录>\hoi4_ime_ui\`，首次启动自动创建并生成 `config.ini`（UTF-8 带 BOM）：
+
+```ini
+[ime]
+; 候选框跟随鼠标：yes=启用，no=关闭（默认 yes）
+follow_mouse=yes
+```
+
+- 插件使用自定义的轻量 INI 解析（不依赖 CRT）：支持 UTF-8 BOM、CRLF/LF、`;`/`#` 注释、键值两侧空白；
+- 键名 `follow_mouse` 不区分大小写，值只识别 `yes` / `no`（不区分大小写）；
+- 文件缺失时自动写入默认 `follow_mouse=yes`；读取失败、键缺失或值无效时回退为 `yes`；
+- `follow_mouse=no` 时不安装 `IMM32` IAT Hook，但仍设置 `SDL_IME_SHOW_UI=1` 并正常写日志。
+
 ## 自检日志
 
-日志路径固定为 `<DLL 所在目录>\hoi4_ime_ui_log\hoi4_ime_ui.log`，即：
+日志路径固定为 `<DLL 所在目录>\hoi4_ime_ui\hoi4_ime_ui.log`，即：
 
 ```text
-<游戏目录>\plugins\hoi4_ime_ui_log\hoi4_ime_ui.log
+<游戏目录>\plugins\hoi4_ime_ui\hoi4_ime_ui.log
 ```
 
 日志字段：
@@ -37,12 +53,15 @@
 | `pid=` | 当前进程 PID（用于确认写入的是本次游戏进程） |
 | `dll=` | 插件 DLL 完整路径 |
 | `log=` | 自检日志完整路径 |
+| `config=` | 配置文件完整路径 |
+| `config_state=` | `created`（自动生成）、`loaded`（读取已有文件）或 `default`（回退默认值） |
+| `follow_mouse=` | 生效的候选框跟随鼠标开关：`yes` / `no` |
 | `variable=` | 环境变量名 `SDL_IME_SHOW_UI` |
 | `before=` | 设置前环境变量值 |
 | `set=OK/FAIL error=` | 设置环境变量是否成功 |
 | `after=` | 设置后回读到的值 |
 | `verify=OK/FAIL` | 回读值是否为 `1` |
-| `ime_position=OK/FAIL` | `IMM32` 的候选框/组字窗 IAT Hook 是否安装成功；失败时会附 `error=` |
+| `ime_position=OK/FAIL/DISABLED` | `IMM32` 的候选框/组字窗 IAT Hook 状态；`DISABLED` 表示配置关闭；`FAIL` 时会附 `error=` |
 | `candidate=1/0` | `ImmSetCandidateWindow` 是否成功挂钩 |
 | `composition=1/0` | `ImmSetCompositionWindow` 是否成功挂钩 |
 | `status=OK/FAIL` | 综合结果 |
@@ -57,11 +76,11 @@ int __cdecl Hoi4Plugin_GetStatus(char *buf, int cap);
 
 返回值：
 
-- `0`：正常（已加载、环境变量写入成功、回读为 `1`、日志写入成功，且输入法候选框/组字窗定位 Hook 均安装成功）；
-- `1`：警告（已加载但设置失败、回读不一致、日志写入失败，或候选框定位 Hook 未能全部安装）；
+- `0`：正常（已加载、环境变量写入成功、回读为 `1`、日志写入成功；启用时定位 Hook 均安装成功，或配置已关闭定位）；
+- `1`：警告（已加载但设置失败、回读不一致、日志写入失败，或启用时定位 Hook 未能全部安装）；
 - `2`：失败（未初始化或参数无效）。
 
-`buf` 输出 UTF-8 状态说明。正常时包含“输入法修复已加载，SDL_IME_SHOW_UI=1 已应用到当前钢4进程，候选框跟随鼠标已启用”。`hoi4_plugin_doctor.dll` 会优先调用该导出接口，因此插件状态中显示的是本插件进程内真实状态，而不是仅凭 DLL 文件是否存在来猜测。
+`buf` 输出 UTF-8 状态说明。启用时包含“输入法修复已加载，SDL_IME_SHOW_UI=1 已应用到当前钢4进程，候选框跟随鼠标已启用”；配置关闭时包含“候选框跟随鼠标已关闭（config.ini follow_mouse=no）”。`hoi4_plugin_doctor.dll` 会优先调用该导出接口，因此插件状态中显示的是本插件进程内真实状态，而不是仅凭 DLL 文件是否存在来猜测。
 
 ## 实测结果
 

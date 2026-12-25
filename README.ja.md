@@ -46,15 +46,29 @@ SetEnvironmentVariableW(L"SDL_IME_SHOW_UI", L"1");
 
 詳細は [docs/TECHNICAL.md](docs/TECHNICAL.md) を参照してください。
 
+## 設定
+
+初回起動時に `plugins\hoi4_ime_ui\config.ini`（UTF-8 BOM 付き）を自動生成します：
+
+```ini
+[ime]
+; 候補ウィンドウのマウス追従：yes=有効、no=無効（デフォルト yes）
+follow_mouse=yes
+```
+
+- `yes`：候補ウィンドウのマウス追従を有効にします（デフォルト）；
+- `no`：マウス追従のみを無効にし、`SDL_IME_SHOW_UI=1` による候補ウィンドウ表示は維持します；
+- 変更後はゲームを再起動してください。ファイル欠落、読み取り失敗、キー不在時は `yes` にフォールバックします。
+
 ## 自己診断ログ
 
 プラグインは読み込み後に次のフォルダを作成し、ログを書き込みます：
 
 ```text
-<ゲームフォルダ>\plugins\hoi4_ime_ui_log\hoi4_ime_ui.log
+<ゲームフォルダ>\plugins\hoi4_ime_ui\hoi4_ime_ui.log
 ```
 
-ログは UTF-8（BOM 付き）で、起動のたびに上書きされます。`loaded=1`、PID、DLL パス、`SDL_IME_SHOW_UI` の設定前後の値、`set=OK/FAIL`、`verify=OK/FAIL`、`ime_position=OK/FAIL`、`candidate=1/0`、`composition=1/0`、`status=OK/FAIL` を記録します。
+ログは UTF-8（BOM 付き）で、起動のたびに上書きされます。`loaded=1`、PID、DLL パス、設定ファイルパス、`config_state=created/loaded/default`、`follow_mouse=yes/no`、`SDL_IME_SHOW_UI` の設定前後の値、`set=OK/FAIL`、`verify=OK/FAIL`、`ime_position=OK/FAIL/DISABLED`、`candidate=1/0`、`composition=1/0`、`status=OK/FAIL` を記録します。`follow_mouse=no` の場合は `ime_position=DISABLED candidate=0 composition=0` になります。
 
 - ログは最新の起動結果のみを保持します；
 - ログを書き込めない場合でも環境変数の確認は有効で、プラグイン状態は理由付きで「警告」になります。
@@ -98,7 +112,7 @@ hoi4-ime-fix/
 - `version.dll` は透過的な DLL プロキシローダーで、`<ゲームフォルダ>\plugins\*.dll` を列挙して読み込みます。
 - `version.dll` は「钢4性能插件」（HOI4 性能プラグイン）MOD 由来で、DLL プロキシローダーの機能のみを借用してそのまま再配布しています。詳細は [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) を参照してください。
 - すでに「钢4性能插件」MOD を導入している場合は、その `version.dll` と `hoi4_perf_accel.dll` を残し、`hoi4_ime_ui.dll` を同じ `plugins` フォルダに入れるだけで共存できます。`version.dll` を上書きする必要はありません。
-- `plugins\hoi4_ime_ui_log` フォルダは起動時に自動で作成されます；
+- `plugins\hoi4_ime_ui` フォルダ（`config.ini` と `hoi4_ime_ui.log` を含む）は起動時に自動で作成されます；
 - `hoi4_plugin_doctor.dll` が導入されている場合、エクスポート関数 `Hoi4Plugin_GetStatus` を読み取り、実際の状態を表示します。
 
 完全なパッケージ説明は [docs/INSTALL.md](docs/INSTALL.md) を参照してください。

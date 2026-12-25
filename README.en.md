@@ -46,15 +46,29 @@ SetEnvironmentVariableW(L"SDL_IME_SHOW_UI", L"1");
 
 See [docs/TECHNICAL.md](docs/TECHNICAL.md) for details.
 
+## Configuration
+
+On first launch the plugin creates `plugins\hoi4_ime_ui\config.ini` (UTF-8 with BOM):
+
+```ini
+[ime]
+; Candidate window follows mouse: yes = enable, no = disable (default yes)
+follow_mouse=yes
+```
+
+- `yes`: enable mouse-following candidate positioning (default);
+- `no`: disable mouse-following positioning while keeping the candidate window shown by `SDL_IME_SHOW_UI=1`;
+- Restart the game after editing. A missing file, read failure, or missing key falls back to `yes`.
+
 ## Self-check log
 
 The plugin creates the following directory and writes a log after loading:
 
 ```text
-<game directory>\plugins\hoi4_ime_ui_log\hoi4_ime_ui.log
+<game directory>\plugins\hoi4_ime_ui\hoi4_ime_ui.log
 ```
 
-The log is UTF-8 with BOM and is overwritten on every startup. It records `loaded=1`, the process PID, the DLL path, `SDL_IME_SHOW_UI` before/after values, `set=OK/FAIL`, `verify=OK/FAIL`, `ime_position=OK/FAIL`, `candidate=1/0`, `composition=1/0`, and `status=OK/FAIL`.
+The log is UTF-8 with BOM and is overwritten on every startup. It records `loaded=1`, the process PID, the DLL path, the config path, `config_state=created/loaded/default`, `follow_mouse=yes/no`, `SDL_IME_SHOW_UI` before/after values, `set=OK/FAIL`, `verify=OK/FAIL`, `ime_position=OK/FAIL/DISABLED`, `candidate=1/0`, `composition=1/0`, and `status=OK/FAIL`. When `follow_mouse=no`, it writes `ime_position=DISABLED candidate=0 composition=0`.
 
 - The log keeps only the most recent startup result;
 - If the log cannot be written, the environment-variable check still works and Plugin Status reports a warning with the reason.
@@ -98,7 +112,7 @@ Notes:
 - `version.dll` is a transparent DLL proxy loader that enumerates and loads `<game directory>\plugins\*.dll`.
 - `version.dll` comes from the "钢4性能插件" (HOI4 Performance Plugin) mod. It is borrowed and redistributed as-is solely for its DLL proxy loading feature; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - If you already have the "钢4性能插件" mod installed, keep its `version.dll` and `hoi4_perf_accel.dll`, and simply place `hoi4_ime_ui.dll` in the same `plugins` folder — the two coexist. There is no need to overwrite `version.dll`.
-- The `plugins\hoi4_ime_ui_log` folder is created automatically at startup;
+- The `plugins\hoi4_ime_ui` folder, including `config.ini` and `hoi4_ime_ui.log`, is created automatically at startup;
 - With `hoi4_plugin_doctor.dll` installed, it reads the exported `Hoi4Plugin_GetStatus` function and shows the real status, including that IME candidate positioning follows the mouse.
 
 See [docs/INSTALL.md](docs/INSTALL.md) for the full package guide.
@@ -131,7 +145,8 @@ zig cc -target x86_64-windows-gnu -shared -O2 -nostdlib \
 - v1.1.0 adds the self-check log and `Hoi4Plugin_GetStatus` export;
 - v1.1.1 renames the self-check log folder from `输入法修复 log` to `hoi4_ime_ui_log`;
 - Later versions adopt repository standards, CMake builds, and automated release publishing; the source is refactored into clearer modules while keeping the Chinese log and status messages;
-- v1.3.0 adds mouse-following IME candidate positioning via an `IMM32` IAT hook for `(0,0)` coordinates, adds `ime_position=OK candidate=1 composition=1` to the log, and updates the status text.
+- v1.3.0 adds mouse-following IME candidate positioning via an `IMM32` IAT hook for `(0,0)` coordinates, adds `ime_position=OK candidate=1 composition=1` to the log, and updates the status text;
+- v1.3.1 renames the data folder from `hoi4_ime_ui_log` to `hoi4_ime_ui`, auto-generates `config.ini`, and adds the `follow_mouse=yes/no` switch (default `yes`).
 
 ## Third-party file notice
 

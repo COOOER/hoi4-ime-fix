@@ -41,20 +41,36 @@
 
 1. 在当前 `hoi4.exe` 进程环境中设置 `SDL_IME_SHOW_UI=1`；
 2. 回读环境变量，确认设置已生效；
-3. 解析主模块导入表，通过 IAT Hook 包装 `IMM32!ImmSetCandidateWindow` 与 `IMM32!ImmSetCompositionWindow`：仅当游戏传入 `ptCurrentPos=(0,0)` 时，把候选框/组字窗改到鼠标附近（稍偏右下，并避让显示器工作区边缘）；
-4. 写入自检日志；
+3. 解析主模块导入表，通过 IAT Hook 包装 `IMM32!ImmSetCandidateWindow` 与 `IMM32!ImmSetCompositionWindow`：仅当游戏传入 `ptCurrentPos=(0,0)` 时，把候选框/组字窗改到鼠标附近（稍偏右下，并避让显示器工作区边缘）；是否启用由 `config.ini` 的 `follow_mouse` 控制；
+4. 写入自检日志，并在首次启动时自动生成配置文件；
 5. 导出 `Hoi4Plugin_GetStatus`，供插件状态工具读取。
 
 `version.dll` 会在游戏启动早期自动加载 `<游戏目录>\plugins\*.dll`，早于 SDL 读取 hint，因此该设置只对当前 `hoi4.exe` 进程生效，不修改注册表，也不影响其他程序。
 
 详见 [docs/TECHNICAL.md](docs/TECHNICAL.md)。
 
+## 配置
+
+插件首次启动会在 `plugins\hoi4_ime_ui\` 下自动创建 `config.ini`（UTF-8 带 BOM）：
+
+```ini
+[ime]
+; 候选框跟随鼠标：yes=启用，no=关闭（默认 yes）
+follow_mouse=yes
+```
+
+- `yes`：启用候选框跟随鼠标（默认）；
+- `no`：关闭候选框跟随鼠标，仍保留 `SDL_IME_SHOW_UI=1` 的候选框显示；
+- 修改后需重启游戏生效；缺少配置文件、读取失败或没有该键时均按默认 `yes` 处理。
+
 ## 自检日志
 
-插件加载成功后会创建以下日志目录并写入日志：
+插件加载成功后会创建以下数据目录，写入日志并确保存在 `config.ini`：
 
 ```text
-<游戏目录>\plugins\hoi4_ime_ui_log\hoi4_ime_ui.log
+<游戏目录>\plugins\hoi4_ime_ui\
+├─ config.ini
+└─ hoi4_ime_ui.log
 ```
 
 日志为 UTF-8（带 BOM），记录内容示例：
@@ -64,7 +80,10 @@
 loaded=1
 pid=17636
 dll=C:\SteamLibrary\steamapps\common\Hearts of Iron IV\plugins\hoi4_ime_ui.dll
-log=C:\SteamLibrary\steamapps\common\Hearts of Iron IV\plugins\hoi4_ime_ui_log\hoi4_ime_ui.log
+log=C:\SteamLibrary\steamapps\common\Hearts of Iron IV\plugins\hoi4_ime_ui\hoi4_ime_ui.log
+config=C:\SteamLibrary\steamapps\common\Hearts of Iron IV\plugins\hoi4_ime_ui\config.ini
+config_state=loaded
+follow_mouse=yes
 variable=SDL_IME_SHOW_UI
 before=(未设置)
 set=OK
@@ -74,6 +93,8 @@ ime_position=OK candidate=1 composition=1
 status=OK
 ```
 
+- `config_state` 为 `created`（首次自动生成）、`loaded`（读取已有配置）或 `default`（回退默认值）；
+- `follow_mouse=no` 时 `ime_position=DISABLED candidate=0 composition=0`，不会安装输入法坐标 Hook；
 - 每次进入游戏都会覆盖写入最新一次加载结果；
 - 如果日志无法写入，日志中的环境变量检查仍然有效，插件状态会显示为“警告”并说明原因。
 
@@ -116,8 +137,8 @@ hoi4-ime-fix/
 - `version.dll` 是透明 DLL 代理加载器，会枚举并加载 `<游戏目录>\plugins\*.dll`。
 - `version.dll` 来源于「钢4性能插件」模组，仅借用并原样分发其 DLL 代理加载特性，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 - 如果已经安装了「钢4性能插件」，保留其 `version.dll` 与 `hoi4_perf_accel.dll`，把 `hoi4_ime_ui.dll` 放进同一个 `plugins` 目录即可共存，无需重复覆盖 `version.dll`。
-- `plugins\hoi4_ime_ui_log` 目录由插件在启动时自动创建，无需手动建立。
-- 如使用 `hoi4_plugin_doctor.dll`（插件状态），它会通过导出接口读取真实状态，并显示“输入法修复已加载，SDL_IME_SHOW_UI=1 已应用到当前钢4进程，候选框跟随鼠标已启用”。
+- `plugins\hoi4_ime_ui` 目录及其中 `config.ini`、`hoi4_ime_ui.log` 由插件在启动时自动创建，无需手动建立。
+- 如使用 `hoi4_plugin_doctor.dll`（插件状态），它会通过导出接口读取真实状态：启用时显示“输入法修复已加载，SDL_IME_SHOW_UI=1 已应用到当前钢4进程，候选框跟随鼠标已启用”；`follow_mouse=no` 时显示“候选框跟随鼠标已关闭”。
 
 更完整的发行包说明见 [docs/INSTALL.md](docs/INSTALL.md)。
 
@@ -149,7 +170,8 @@ zig cc -target x86_64-windows-gnu -shared -O2 -nostdlib \
 - v1.1.0 新增自检日志与 `Hoi4Plugin_GetStatus` 导出接口；
 - v1.1.1 将自检日志目录由 `输入法修复 log` 改为 `hoi4_ime_ui_log`；
 - 后续版本吸收仓库规范化配置、CMake 构建与自动发布工作流，源码重构为更清晰的模块化写法，同时保留中文日志和中文状态文案；
-- v1.3.0 新增输入法候选框鼠标定位：通过 `IMM32` IAT Hook 接管 `(0,0)` 坐标，日志新增 `ime_position=OK candidate=1 composition=1`，状态文案新增“候选框跟随鼠标已启用”。
+- v1.3.0 新增输入法候选框鼠标定位：通过 `IMM32` IAT Hook 接管 `(0,0)` 坐标，日志新增 `ime_position=OK candidate=1 composition=1`，状态文案新增“候选框跟随鼠标已启用”；
+- v1.3.1 将数据目录由 `hoi4_ime_ui_log` 改为 `hoi4_ime_ui`，自动生成 `config.ini`，支持用 `follow_mouse=yes/no` 开关候选框跟随鼠标（默认 `yes`）。
 
 ## 第三方文件声明
 

@@ -46,15 +46,29 @@ SetEnvironmentVariableW(L"SDL_IME_SHOW_UI", L"1");
 
 자세한 내용은 [docs/TECHNICAL.md](docs/TECHNICAL.md)를 참고하세요.
 
+## 설정
+
+첫 실행 시 `plugins\hoi4_ime_ui\config.ini`(UTF-8 BOM 포함)를 자동 생성합니다:
+
+```ini
+[ime]
+; 후보 창 마우스 추적: yes=사용, no=사용 안 함 (기본 yes)
+follow_mouse=yes
+```
+
+- `yes`: 후보 창 마우스 추적 사용(기본값);
+- `no`: 마우스 추적만 끄고 `SDL_IME_SHOW_UI=1`의 후보 창 표시는 유지;
+- 수정 후 게임을 재시작하세요. 파일 누락, 읽기 실패, 키 없음 시 기본값 `yes`로 동작합니다.
+
 ## 자가 점검 로그
 
 플러그인은 로드된 후 다음 폴더를 만들고 로그를 기록합니다:
 
 ```text
-<게임 폴더>\plugins\hoi4_ime_ui_log\hoi4_ime_ui.log
+<게임 폴더>\plugins\hoi4_ime_ui\hoi4_ime_ui.log
 ```
 
-로그는 UTF-8(BOM 포함)이며 시작할 때마다 덮어씁니다. `loaded=1`, PID, DLL 경로, `SDL_IME_SHOW_UI` 설정 전후 값, `set=OK/FAIL`, `verify=OK/FAIL`, `ime_position=OK/FAIL`, `candidate=1/0`, `composition=1/0`, `status=OK/FAIL`을 기록합니다.
+로그는 UTF-8(BOM 포함)이며 시작할 때마다 덮어씁니다. `loaded=1`, PID, DLL 경로, 설정 파일 경로, `config_state=created/loaded/default`, `follow_mouse=yes/no`, `SDL_IME_SHOW_UI` 설정 전후 값, `set=OK/FAIL`, `verify=OK/FAIL`, `ime_position=OK/FAIL/DISABLED`, `candidate=1/0`, `composition=1/0`, `status=OK/FAIL`을 기록합니다. `follow_mouse=no`이면 `ime_position=DISABLED candidate=0 composition=0`을 기록합니다.
 
 - 로그는 가장 최근 시작 결과만 보관합니다；
 - 로그를 쓸 수 없어도 환경 변수 확인은 유효하며, 플러그인 상태는 원인과 함께 「경고」로 표시됩니다.
@@ -98,7 +112,7 @@ hoi4-ime-fix/
 - `version.dll`은 투명한 DLL 프록시 로더로, `<게임 폴더>\plugins\*.dll`을 열거하여 로드합니다.
 - `version.dll`은 「钢4性能插件」(HOI4 성능 플러그인) 모드에서 가져온 것으로, DLL 프록시 로더 기능만 빌려 그대로 재배포합니다. 자세한 내용은 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)를 참고하세요.
 - 이미 「钢4性能插件」 모드를 설치했다면 해당 `version.dll`과 `hoi4_perf_accel.dll`을 유지하고, `hoi4_ime_ui.dll`을 같은 `plugins` 폴더에 넣기만 하면 공존합니다. `version.dll`을 덮어쓸 필요는 없습니다.
-- `plugins\hoi4_ime_ui_log` 폴더는 시작 시 자동으로 생성됩니다；
+- `plugins\hoi4_ime_ui` 폴더(`config.ini`, `hoi4_ime_ui.log` 포함)는 시작 시 자동으로 생성됩니다；
 - `hoi4_plugin_doctor.dll`이 설치되어 있으면 내보낸 `Hoi4Plugin_GetStatus` 함수를 읽어 실제 상태를 표시합니다.
 
 전체 패키지 안내는 [docs/INSTALL.md](docs/INSTALL.md)를 참고하세요.
@@ -131,7 +145,8 @@ zig cc -target x86_64-windows-gnu -shared -O2 -nostdlib \
 - v1.1.0에서 자가 점검 로그와 `Hoi4Plugin_GetStatus` 내보내기를 추가했습니다；
 - v1.1.1에서 자가 점검 로그 폴더를 `输入法修复 log`에서 `hoi4_ime_ui_log`로 변경했습니다；
 - 이후 버전은 저장소 규범 설정, CMake 빌드, 자동 릴리스를 도입하고 소스를 더 명확한 모듈 구조로 리팩터링하면서 중국어 로그와 상태 문구를 유지합니다；
-- v1.3.0에서 `IMM32` IAT 훅으로 `(0,0)` 좌표를 마우스 근처로 이동하는 기능을 추가하고, 로그에 `ime_position=OK candidate=1 composition=1`, 상태 문구에 「候选框跟随鼠标已启用」를 추가했습니다.
+- v1.3.0에서 `IMM32` IAT 훅으로 `(0,0)` 좌표를 마우스 근처로 이동하는 기능을 추가하고, 로그에 `ime_position=OK candidate=1 composition=1`, 상태 문구에 「候选框跟随鼠标已启用」를 추가했습니다；
+- v1.3.1에서 데이터 폴더를 `hoi4_ime_ui_log`에서 `hoi4_ime_ui`로 변경하고 `config.ini`를 자동 생성하며, `follow_mouse=yes/no` 스위치(기본 `yes`)를 추가했습니다.
 
 ## 서드파티 파일 고지
 
