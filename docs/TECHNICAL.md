@@ -14,10 +14,12 @@
 1. `version.dll`（第三方代理加载器）在游戏启动早期枚举 `<游戏目录>\plugins\*.dll` 并 `LoadLibrary` 本插件；
 2. 本插件在 `DllMain(DLL_PROCESS_ATTACH)` 中调用 `SetEnvironmentVariableW(L"SDL_IME_SHOW_UI", L"1")`；
 3. 立即调用 `GetEnvironmentVariableW` 回读，确认当前进程环境块中的值为 `1`；
-4. 在 `<游戏目录>\plugins\hoi4_ime_ui_log\hoi4_ime_ui.log` 写入自检日志（UTF-8 带 BOM，覆盖写入）；
-5. 导出 `Hoi4Plugin_GetStatus`，供 `hoi4_plugin_doctor.dll`（插件状态）直接调用。
+4. 解析主模块 PE 导入表，定位 `IMM32.dll` 的 IAT 槽，将 `ImmSetCandidateWindow` 与 `ImmSetCompositionWindow` 替换为本插件的包装函数（只改内存 IAT，不修改磁盘上的 `hoi4.exe`）；
+5. 包装函数只在原始调用传入 `ptCurrentPos=(0,0)` 时接管：通过 `GetCursorPos` 取鼠标位置，鼠标在游戏客户区内时把候选框放到鼠标右下方约 `(+16,+20)` 像素处，并按显示器工作区翻转/夹紧；鼠标不在窗口内时使用窗口中心；
+6. 在 `<游戏目录>\plugins\hoi4_ime_ui_log\hoi4_ime_ui.log` 写入自检日志（UTF-8 带 BOM，覆盖写入）；
+7. 导出 `Hoi4Plugin_GetStatus`，供 `hoi4_plugin_doctor.dll`（插件状态）直接调用。
 
-该环境变量只修改当前 `hoi4.exe` 进程的环境块，随后 SDL2 初始化时读取 hint 得到 `1`，恢复显示系统输入法 UI。不写注册表、不修改系统/用户环境变量，不影响其他 SDL2 程序，也不修改游戏文件。
+该环境变量只修改当前 `hoi4.exe` 进程的环境块，随后 SDL2 初始化时读取 hint 得到 `1`，恢复显示系统输入法 UI。IAT Hook 同样只在当前进程内存中生效，不会修改游戏文件、不写注册表、不修改系统/用户环境变量，也不影响其他 SDL2 程序。插件仍只导入 `KERNEL32.dll`，`user32.dll` 函数在首次需要定位时惰性解析。
 
 ## 自检日志
 
@@ -40,6 +42,9 @@
 | `set=OK/FAIL error=` | 设置环境变量是否成功 |
 | `after=` | 设置后回读到的值 |
 | `verify=OK/FAIL` | 回读值是否为 `1` |
+| `ime_position=OK/FAIL` | `IMM32` 的候选框/组字窗 IAT Hook 是否安装成功；失败时会附 `error=` |
+| `candidate=1/0` | `ImmSetCandidateWindow` 是否成功挂钩 |
+| `composition=1/0` | `ImmSetCompositionWindow` 是否成功挂钩 |
 | `status=OK/FAIL` | 综合结果 |
 
 如果日志文件写入失败（例如目录不可写），日志字段中 `set` 与 `verify` 仍会反映环境变量状态，导出接口会返回“警告”并附带失败阶段和错误码。
@@ -52,11 +57,11 @@ int __cdecl Hoi4Plugin_GetStatus(char *buf, int cap);
 
 返回值：
 
-- `0`：正常（已加载、环境变量写入成功、回读为 `1`、日志写入成功）；
-- `1`：警告（已加载但设置失败、回读不一致，或日志写入失败）；
+- `0`：正常（已加载、环境变量写入成功、回读为 `1`、日志写入成功，且输入法候选框/组字窗定位 Hook 均安装成功）；
+- `1`：警告（已加载但设置失败、回读不一致、日志写入失败，或候选框定位 Hook 未能全部安装）；
 - `2`：失败（未初始化或参数无效）。
 
-`buf` 输出 UTF-8 状态说明。`hoi4_plugin_doctor.dll` 会优先调用该导出接口，因此插件状态中显示的是本插件进程内真实状态，而不是仅凭 DLL 文件是否存在来猜测。
+`buf` 输出 UTF-8 状态说明。正常时包含“输入法修复已加载，SDL_IME_SHOW_UI=1 已应用到当前钢4进程，候选框跟随鼠标已启用”。`hoi4_plugin_doctor.dll` 会优先调用该导出接口，因此插件状态中显示的是本插件进程内真实状态，而不是仅凭 DLL 文件是否存在来猜测。
 
 ## 实测结果
 
@@ -71,7 +76,8 @@ int __cdecl Hoi4Plugin_GetStatus(char *buf, int cap);
 - `hoi4.exe` 不能启用“全屏优化”，否则游戏不会读取游戏目录中的 `version.dll`；
 - 游戏内即使不在文字输入框，按输入法按键也会弹出输入法；
 - 输入法广告或其他软件弹窗也可能显示在游戏上方；
-- 自检日志每次启动覆盖写入，只保留最近一次启动结果。
+- 自检日志每次启动覆盖写入，只保留最近一次启动结果；
+- 候选框定位只在原始调用坐标为 `(0,0)` 时接管，不覆盖游戏/其他组件已经提供的有效坐标；少数纯 TSF 或自绘皮肤输入法可能不遵循 `ImmSetCandidateWindow` 的坐标。
 
 ## 构建与发布
 

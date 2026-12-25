@@ -8,16 +8,17 @@
 
 作者：**COOOER（海藻怡）**
 
-原版游戏中文输入时“能用，但不显示”，打字只能盲猜。本插件由 `version.dll` 代理加载器自动载入，在 `hoi4.exe` 进程内设置 `SDL_IME_SHOW_UI=1`，让游戏内置的 SDL2 显示系统输入法候选窗；同时会写入中文自检日志，并支持「插件状态」（`hoi4_plugin_doctor`）读取真实加载状态。
+原版游戏中文输入时“能用，但不显示”，打字只能盲猜。本插件由 `version.dll` 代理加载器自动载入，在 `hoi4.exe` 进程内设置 `SDL_IME_SHOW_UI=1`，让游戏内置的 SDL2 显示系统输入法候选窗；并拦截游戏传入的 `(0,0)` 输入法坐标，让候选框跟随鼠标附近出现；同时会写入中文自检日志，并支持「插件状态」（`hoi4_plugin_doctor`）读取真实加载状态。
 
 ## 实际效果
 
 - 完全修复输入法不能显示的问题；
+- 候选框默认出现在鼠标附近（不再固定在左上角 `0,0`）；
 - 全屏、窗口无边框、窗口化均可使用；
 - 微软输入法可用；
 - 第三方输入法可用（实测仅搜狗）；
 - 切换输入法窗口可看见；
-- 启动后自动写自检日志，记录是否加载、环境变量是否生效；
+- 启动后自动写自检日志，记录是否加载、环境变量是否生效、候选框定位 Hook 是否启用；
 
 ## 注意事项
 - 输入法的广告、理论上其他软件的弹窗可能也会显示。
@@ -30,6 +31,7 @@
 
 - `hoi4.exe` 不能使用全屏优化，会导致游戏无法读取游戏目录里的version.dll，并让本插件不被加载而无法使用或无效。
 - 游戏内就算不是文字输入框，使用输入法按键也会弹出输入法。
+- 候选框定位仅在游戏/输入法传入 `(0,0)` 空坐标时接管；少数纯 TSF 或自绘皮肤输入法可能不遵循系统候选框坐标。
 
 ## 原理
 
@@ -39,8 +41,9 @@
 
 1. 在当前 `hoi4.exe` 进程环境中设置 `SDL_IME_SHOW_UI=1`；
 2. 回读环境变量，确认设置已生效；
-3. 写入自检日志；
-4. 导出 `Hoi4Plugin_GetStatus`，供插件状态工具读取。
+3. 解析主模块导入表，通过 IAT Hook 包装 `IMM32!ImmSetCandidateWindow` 与 `IMM32!ImmSetCompositionWindow`：仅当游戏传入 `ptCurrentPos=(0,0)` 时，把候选框/组字窗改到鼠标附近（稍偏右下，并避让显示器工作区边缘）；
+4. 写入自检日志；
+5. 导出 `Hoi4Plugin_GetStatus`，供插件状态工具读取。
 
 `version.dll` 会在游戏启动早期自动加载 `<游戏目录>\plugins\*.dll`，早于 SDL 读取 hint，因此该设置只对当前 `hoi4.exe` 进程生效，不修改注册表，也不影响其他程序。
 
@@ -67,6 +70,7 @@ before=(未设置)
 set=OK
 after=1
 verify=OK
+ime_position=OK candidate=1 composition=1
 status=OK
 ```
 
@@ -113,7 +117,7 @@ hoi4-ime-fix/
 - `version.dll` 来源于「钢4性能插件」模组，仅借用并原样分发其 DLL 代理加载特性，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 - 如果已经安装了「钢4性能插件」，保留其 `version.dll` 与 `hoi4_perf_accel.dll`，把 `hoi4_ime_ui.dll` 放进同一个 `plugins` 目录即可共存，无需重复覆盖 `version.dll`。
 - `plugins\hoi4_ime_ui_log` 目录由插件在启动时自动创建，无需手动建立。
-- 如使用 `hoi4_plugin_doctor.dll`（插件状态），它会通过导出接口读取真实状态，并显示“输入法修复已加载，SDL_IME_SHOW_UI=1 已应用到当前钢4进程”。
+- 如使用 `hoi4_plugin_doctor.dll`（插件状态），它会通过导出接口读取真实状态，并显示“输入法修复已加载，SDL_IME_SHOW_UI=1 已应用到当前钢4进程，候选框跟随鼠标已启用”。
 
 更完整的发行包说明见 [docs/INSTALL.md](docs/INSTALL.md)。
 
@@ -144,7 +148,8 @@ zig cc -target x86_64-windows-gnu -shared -O2 -nostdlib \
 - 旧版发行（标签 `钢4输入法修复`）继续保留，仅设置环境变量，不写自检日志，也不导出状态接口；
 - v1.1.0 新增自检日志与 `Hoi4Plugin_GetStatus` 导出接口；
 - v1.1.1 将自检日志目录由 `输入法修复 log` 改为 `hoi4_ime_ui_log`；
-- 后续版本吸收仓库规范化配置、CMake 构建与自动发布工作流，源码重构为更清晰的模块化写法，同时保留中文日志和中文状态文案。
+- 后续版本吸收仓库规范化配置、CMake 构建与自动发布工作流，源码重构为更清晰的模块化写法，同时保留中文日志和中文状态文案；
+- v1.3.0 新增输入法候选框鼠标定位：通过 `IMM32` IAT Hook 接管 `(0,0)` 坐标，日志新增 `ime_position=OK candidate=1 composition=1`，状态文案新增“候选框跟随鼠标已启用”。
 
 ## 第三方文件声明
 
