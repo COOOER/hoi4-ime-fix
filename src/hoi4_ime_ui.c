@@ -5,8 +5,9 @@
  *
  * Loaded by the version.dll proxy from the game's plugins directory.
  * Sets and verifies the process-local SDL hint, reposition the Windows IME
- * candidate window near the mouse cursor when SDL2 reports an empty (0,0)
- * text-input rectangle, writes a startup log, and exports
+ * candidate window near the mouse cursor (hooking the game's IMM32 calls and
+ * refreshing the composition/candidate position with a window timer on the
+ * game thread), writes a startup log, and exports
  * Hoi4Plugin_GetStatus for plugin status tools.
  * No CRT dependency; imports only KERNEL32.dll.
  */
@@ -159,6 +160,8 @@ __declspec(dllimport) BOOL ReadFile(HANDLE, void *, DWORD, DWORD *, LPVOID);
 __declspec(dllimport) BOOL CloseHandle(HANDLE);
 __declspec(dllimport) int WideCharToMultiByte(unsigned int, DWORD, const WCHAR *, int, char *, int, const char *, BOOL *);
 __declspec(dllimport) DWORD GetLastError(void);
+__declspec(dllimport) HANDLE CreateThread(LPVOID, SIZE_T, DWORD (*)(LPVOID), LPVOID, DWORD, DWORD *);
+__declspec(dllimport) void Sleep(DWORD);
 
 #if defined(_MSC_VER)
 #pragma function(memcpy)
@@ -300,9 +303,17 @@ typedef void *(*MonitorFromPointFn)(POINT, DWORD);
 typedef BOOL (*GetMonitorInfoWFn)(void *, MONITORINFO *);
 typedef BOOL (*ImmSetCandidateWindowFn)(void *, CANDIDATEFORM *);
 typedef BOOL (*ImmSetCompositionWindowFn)(void *, COMPOSITIONFORM *);
+typedef void *(*ImmGetContextFn)(void *);
+typedef BOOL (*ImmReleaseContextFn)(void *, void *);
+typedef void *(*SetTimerFn)(void *, unsigned long long, unsigned int, void (*)(void *, unsigned int, unsigned long long, unsigned int));
 
 static ImmSetCandidateWindowFn g_orig_set_candidate;
 static ImmSetCompositionWindowFn g_orig_set_composition;
+static ImmGetContextFn g_imm_get_context;
+static ImmReleaseContextFn g_imm_release_context;
+static SetTimerFn g_set_timer;
+static void *g_game_window;
+static void *g_timer_window;
 
 static GetCursorPosFn g_get_cursor_pos;
 static GetForegroundWindowFn g_get_foreground_window;
@@ -333,6 +344,7 @@ static int load_user32_api(void)
     g_get_client_rect = (GetClientRectFn)GetProcAddress(module, "GetClientRect");
     g_monitor_from_point = (MonitorFromPointFn)GetProcAddress(module, "MonitorFromPoint");
     g_get_monitor_info_w = (GetMonitorInfoWFn)GetProcAddress(module, "GetMonitorInfoW");
+    g_set_timer = (SetTimerFn)GetProcAddress(module, "SetTimer");
 
     g_user32_ok = g_get_cursor_pos && g_get_foreground_window &&
                   g_get_window_thread_process_id && g_screen_to_client &&
@@ -340,17 +352,26 @@ static int load_user32_api(void)
     return g_user32_ok;
 }
 
-static void *active_game_window(void)
+static void *resolve_game_window(void)
 {
     void *window;
     DWORD pid = 0;
 
-    if (!load_user32_api()) return 0;
+    if (!load_user32_api()) return g_game_window;
     window = g_get_foreground_window();
-    if (!window) return 0;
-    g_get_window_thread_process_id(window, &pid);
-    if (pid != g_plugin.process_id) return 0;
-    return window;
+    if (window) {
+        g_get_window_thread_process_id(window, &pid);
+        if (pid == g_plugin.process_id) {
+            g_game_window = window;
+            return window;
+        }
+    }
+    return g_game_window;
+}
+
+static void *active_game_window(void)
+{
+    return resolve_game_window();
 }
 
 /* Compute a point near the mouse in both client and screen coordinates. */
@@ -425,7 +446,6 @@ static int override_candidate_form(CANDIDATEFORM *form)
     POINT screen;
 
     if (!form) return 0;
-    if (form->ptCurrentPos.x != 0 || form->ptCurrentPos.y != 0) return 0;
     window = active_game_window();
     if (!window) return 0;
     if (!compute_ime_anchor(window, &client, &screen)) return 0;
@@ -447,7 +467,6 @@ static int override_composition_form(COMPOSITIONFORM *form)
     POINT screen;
 
     if (!form) return 0;
-    if (form->ptCurrentPos.x != 0 || form->ptCurrentPos.y != 0) return 0;
     window = active_game_window();
     if (!window) return 0;
     if (!compute_ime_anchor(window, &client, &screen)) return 0;
@@ -466,8 +485,7 @@ static BOOL hook_set_candidate(void *himc, CANDIDATEFORM *form)
 {
     CANDIDATEFORM copy;
 
-    if (g_orig_set_candidate && form &&
-        form->ptCurrentPos.x == 0 && form->ptCurrentPos.y == 0) {
+    if (g_orig_set_candidate && form) {
         copy = *form;
         if (override_candidate_form(&copy)) {
             return g_orig_set_candidate(himc, &copy);
@@ -481,8 +499,7 @@ static BOOL hook_set_composition(void *himc, COMPOSITIONFORM *form)
 {
     COMPOSITIONFORM copy;
 
-    if (g_orig_set_composition && form &&
-        form->ptCurrentPos.x == 0 && form->ptCurrentPos.y == 0) {
+    if (g_orig_set_composition && form) {
         copy = *form;
         if (override_composition_form(&copy)) {
             return g_orig_set_composition(himc, &copy);
@@ -490,6 +507,81 @@ static BOOL hook_set_composition(void *himc, COMPOSITIONFORM *form)
     }
     if (g_orig_set_composition) return g_orig_set_composition(himc, form);
     return 0;
+}
+
+static POINT g_last_screen_anchor;
+static int g_have_anchor;
+
+/*
+ * Runs on the game's UI thread (WM_TIMER). The game only calls
+ * ImmSetCompositionWindow once while loading (CFS_FORCE_POSITION at 1,1),
+ * so refreshing the IME position here makes candidate windows follow the
+ * mouse whenever the player types in an in-game text field.
+ */
+static void follow_timer_proc(void *hwnd, unsigned int msg, unsigned long long id, unsigned int time)
+{
+    void *himc;
+    POINT client;
+    POINT screen;
+
+    (void)msg; (void)id; (void)time;
+    if (!g_plugin.follow_mouse) return;
+    if (!hwnd) hwnd = resolve_game_window();
+    if (!hwnd) return;
+    himc = g_imm_get_context ? g_imm_get_context(hwnd) : 0;
+    if (!himc) return;
+    if (compute_ime_anchor(hwnd, &client, &screen)) {
+        int moved = !g_have_anchor ||
+                    screen.x - g_last_screen_anchor.x > 3 || g_last_screen_anchor.x - screen.x > 3 ||
+                    screen.y - g_last_screen_anchor.y > 3 || g_last_screen_anchor.y - screen.y > 3;
+        if (moved) {
+            COMPOSITIONFORM cf;
+            CANDIDATEFORM cand;
+            cf.dwStyle = CFS_POINT;
+            cf.ptCurrentPos = client;
+            cf.rcArea.left = cf.rcArea.top = cf.rcArea.right = cf.rcArea.bottom = 0;
+            cand.dwIndex = 0;
+            cand.dwStyle = CFS_CANDIDATEPOS;
+            cand.ptCurrentPos = screen;
+            cand.rcArea.left = cand.rcArea.top = cand.rcArea.right = cand.rcArea.bottom = 0;
+            if (g_orig_set_composition) g_orig_set_composition(himc, &cf);
+            if (g_orig_set_candidate) g_orig_set_candidate(himc, &cand);
+            g_last_screen_anchor = screen;
+            g_have_anchor = 1;
+        }
+    }
+    if (g_imm_release_context) g_imm_release_context(hwnd, himc);
+}
+
+/* Watches for the game window and attaches the positioning timer to it. */
+static DWORD __stdcall follow_watch_thread(LPVOID param)
+{
+    HMODULE imm;
+
+    (void)param;
+    Sleep(300);
+    imm = GetModuleHandleW(L"imm32.dll");
+    if (!imm) imm = LoadLibraryW(L"imm32.dll");
+    if (imm) {
+        g_imm_get_context = (ImmGetContextFn)GetProcAddress(imm, "ImmGetContext");
+        g_imm_release_context = (ImmReleaseContextFn)GetProcAddress(imm, "ImmReleaseContext");
+    }
+    for (;;) {
+        Sleep(150);
+        if (!g_plugin.follow_mouse) continue;
+        if (!resolve_game_window()) continue;
+        if (g_game_window && g_game_window != g_timer_window && g_set_timer) {
+            g_timer_window = g_game_window;
+            g_set_timer(g_game_window, 0x494D45ULL, 40, follow_timer_proc);
+        }
+    }
+    return 0;
+}
+
+static void start_follow_timer(void)
+{
+    HANDLE thread = CreateThread(0, 0, follow_watch_thread, 0, 0, 0);
+    if (thread) CloseHandle(thread);
 }
 
 static DWORD read_u32(const unsigned char *data)
@@ -620,6 +712,7 @@ static void install_ime_position_hooks(void)
     }
 
     g_plugin.ime_position_ok = g_plugin.ime_candidate_hook && g_plugin.ime_composition_hook;
+    start_follow_timer();
 }
 
 static int text_equal_n_ci(const char *text, DWORD length, const char *word)

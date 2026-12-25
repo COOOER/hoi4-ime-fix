@@ -8,12 +8,12 @@
 
 作者：**COOOER（海藻怡）**
 
-原版游戏中文输入时“能用，但不显示”，打字只能盲猜。本插件由 `version.dll` 代理加载器自动载入，在 `hoi4.exe` 进程内设置 `SDL_IME_SHOW_UI=1`，让游戏内置的 SDL2 显示系统输入法候选窗；并拦截游戏传入的 `(0,0)` 输入法坐标，让候选框跟随鼠标附近出现；同时会写入中文自检日志，并支持「插件状态」（`hoi4_plugin_doctor`）读取真实加载状态。
+原版游戏中文输入时“能用，但不显示”，打字只能盲猜。本插件由 `version.dll` 代理加载器自动载入，在 `hoi4.exe` 进程内设置 `SDL_IME_SHOW_UI=1`，让游戏内置的 SDL2 显示系统输入法候选窗；并拦截游戏传入的输入法坐标（包括加载时写入的 `CFS_FORCE_POSITION (1,1)`），同时在游戏 UI 线程用窗口定时器持续刷新组字窗/候选窗位置，让候选框在游戏内输入框里也实时跟随鼠标附近出现；同时会写入中文自检日志，并支持「插件状态」（`hoi4_plugin_doctor`）读取真实加载状态。
 
 ## 实际效果
 
 - 完全修复输入法不能显示的问题；
-- 候选框默认出现在鼠标附近（不再固定在左上角 `0,0`）；
+- 候选框跟随鼠标附近出现（主菜单与游戏内文本输入框均实时生效，不再固定在左上角 `0,0`）；
 - 全屏、窗口无边框、窗口化均可使用；
 - 微软输入法可用；
 - 第三方输入法可用（实测仅搜狗）；
@@ -31,7 +31,7 @@
 
 - `hoi4.exe` 不能使用全屏优化，会导致游戏无法读取游戏目录里的version.dll，并让本插件不被加载而无法使用或无效。
 - 游戏内就算不是文字输入框，使用输入法按键也会弹出输入法。
-- 候选框定位仅在游戏/输入法传入 `(0,0)` 空坐标时接管；少数纯 TSF 或自绘皮肤输入法可能不遵循系统候选框坐标。
+- 候选框定位通过 `IMM32` IAT Hook（接管任意坐标）和游戏线程 40ms 窗口定时器刷新实现；少数纯 TSF 或自绘皮肤输入法可能不遵循系统候选框坐标。
 
 ## 原理
 
@@ -41,9 +41,10 @@
 
 1. 在当前 `hoi4.exe` 进程环境中设置 `SDL_IME_SHOW_UI=1`；
 2. 回读环境变量，确认设置已生效；
-3. 解析主模块导入表，通过 IAT Hook 包装 `IMM32!ImmSetCandidateWindow` 与 `IMM32!ImmSetCompositionWindow`：仅当游戏传入 `ptCurrentPos=(0,0)` 时，把候选框/组字窗改到鼠标附近（稍偏右下，并避让显示器工作区边缘）；是否启用由 `config.ini` 的 `follow_mouse` 控制；
-4. 写入自检日志，并在首次启动时自动生成配置文件；
-5. 导出 `Hoi4Plugin_GetStatus`，供插件状态工具读取。
+3. 解析主模块导入表，通过 IAT Hook 包装 `IMM32!ImmSetCandidateWindow` 与 `IMM32!ImmSetCompositionWindow`：无论游戏传入什么坐标都改写为鼠标附近锚点（候选窗 `CFS_CANDIDATEPOS` 屏幕坐标、组字窗 `CFS_POINT` 客户区坐标，稍偏右下并避让显示器工作区边缘），同时缓存当前 PID 的游戏窗口，前台窗口变化时仍可定位；是否启用由 `config.ini` 的 `follow_mouse` 控制；
+4. 启动轻量监视线程，发现属于当前 `hoi4.exe` 的前台窗口后用 `SetTimer` 在该窗口上挂 40ms 定时器；定时器回调运行在游戏 UI 线程，每个周期取 `ImmGetContext`，鼠标移动超过 3 像素就调用 `ImmSetCompositionWindow` / `ImmSetCandidateWindow` 刷新输入法位置。这样能覆盖游戏只在加载时调用一次 `ImmSetCompositionWindow(CFS_FORCE_POSITION, pt=(1,1))`、之后不再通知输入法的情况；
+5. 写入自检日志，并在首次启动时自动生成配置文件；
+6. 导出 `Hoi4Plugin_GetStatus`，供插件状态工具读取。
 
 `version.dll` 会在游戏启动早期自动加载 `<游戏目录>\plugins\*.dll`，早于 SDL 读取 hint，因此该设置只对当前 `hoi4.exe` 进程生效，不修改注册表，也不影响其他程序。
 
@@ -172,6 +173,7 @@ zig cc -target x86_64-windows-gnu -shared -O2 -nostdlib \
 - 后续版本吸收仓库规范化配置、CMake 构建与自动发布工作流，源码重构为更清晰的模块化写法，同时保留中文日志和中文状态文案；
 - v1.3.0 新增输入法候选框鼠标定位：通过 `IMM32` IAT Hook 接管 `(0,0)` 坐标，日志新增 `ime_position=OK candidate=1 composition=1`，状态文案新增“候选框跟随鼠标已启用”；
 - v1.3.1 将数据目录由 `hoi4_ime_ui_log` 改为 `hoi4_ime_ui`，自动生成 `config.ini`，支持用 `follow_mouse=yes/no` 开关候选框跟随鼠标（默认 `yes`）。
+- v1.3.2 修复候选框在游戏内仍停在左上角：不再只拦截 `(0,0)`，改为接管所有 `ImmSetCandidateWindow` / `ImmSetCompositionWindow` 坐标；新增游戏 UI 线程 40ms 窗口定时器持续把组字窗/候选窗更新到鼠标附近，并用缓存窗口句柄避免前台切换时定位失败。
 
 ## 第三方文件声明
 

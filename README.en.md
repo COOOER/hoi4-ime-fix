@@ -8,12 +8,12 @@ An input method editor (IME) candidate-window fix for *Hearts of Iron IV* (HOI4)
 
 Author: **COOOER (Haizaoyi)**
 
-When playing the vanilla game with Chinese input, text can be typed but the candidate window never appears — you have to type blind. This plugin is loaded automatically by the `version.dll` proxy loader and sets `SDL_IME_SHOW_UI=1` inside the `hoi4.exe` process, so the SDL2 built into the game displays the system IME candidate window. It also repositions `(0,0)` IME coordinates near the mouse cursor, writes a Chinese self-check log, and supports the Plugin Status tool (`hoi4_plugin_doctor`) so the real in-process status can be verified.
+When playing the vanilla game with Chinese input, text can be typed but the candidate window never appears — you have to type blind. This plugin is loaded automatically by the `version.dll` proxy loader and sets `SDL_IME_SHOW_UI=1` inside the `hoi4.exe` process, so the SDL2 built into the game displays the system IME candidate window. It also hooks every IME coordinate passed to `ImmSetCompositionWindow` / `ImmSetCandidateWindow` (including the `CFS_FORCE_POSITION (1,1)` call made while loading) and refreshes the composition/candidate position from a 40 ms window timer on the game UI thread, so the candidate window follows the mouse cursor inside in-game text fields as well. It writes a Chinese self-check log, and supports the Plugin Status tool (`hoi4_plugin_doctor`) so the real in-process status can be verified.
 
 ## What it actually fixes
 
 - Completely fixes the missing IME candidate window;
-- The candidate window appears near the mouse cursor by default (no longer fixed at the top-left `0,0`);
+- The candidate window follows the mouse cursor in both the main menu and in-game text fields (no longer stuck at the top-left `0,0`);
 - Works in fullscreen, borderless windowed, and windowed modes;
 - Microsoft IME (Pinyin) works;
 - Third-party IMEs work (tested with Sogou only);
@@ -30,7 +30,7 @@ When playing the vanilla game with Chinese input, text can be typed but the cand
 
 - `hoi4.exe` must not use Windows fullscreen optimization; otherwise the game cannot read `version.dll` from its install directory.
 - Even outside text input fields, pressing IME keys will pop up the IME window.
-- Candidate positioning only takes over when the game/IME passes an empty `(0,0)` coordinate; a few pure TSF or self-drawn IMEs may ignore the system candidate position.
+- Candidate positioning hooks every `ImmSetCandidateWindow` / `ImmSetCompositionWindow` call and refreshes the IME position from a 40 ms window timer on the game UI thread; a few pure TSF or self-drawn IMEs may still ignore the system candidate position.
 
 ## How it works
 
@@ -43,6 +43,8 @@ SetEnvironmentVariableW(L"SDL_IME_SHOW_UI", L"1");
 ```
 
 `version.dll` automatically loads `<game directory>\plugins\*.dll` very early during game startup, before SDL reads the hint. Therefore this setting only affects the current `hoi4.exe` process; it does not modify the registry and does not affect other programs.
+
+The plugin also caches the game window handle, wraps `ImmSetCompositionWindow` / `ImmSetCandidateWindow` regardless of the coordinates passed by the game, and attaches a 40 ms `SetTimer` timer to the game window so the IME anchor keeps following the mouse.
 
 See [docs/TECHNICAL.md](docs/TECHNICAL.md) for details.
 
@@ -147,6 +149,7 @@ zig cc -target x86_64-windows-gnu -shared -O2 -nostdlib \
 - Later versions adopt repository standards, CMake builds, and automated release publishing; the source is refactored into clearer modules while keeping the Chinese log and status messages;
 - v1.3.0 adds mouse-following IME candidate positioning via an `IMM32` IAT hook for `(0,0)` coordinates, adds `ime_position=OK candidate=1 composition=1` to the log, and updates the status text;
 - v1.3.1 renames the data folder from `hoi4_ime_ui_log` to `hoi4_ime_ui`, auto-generates `config.ini`, and adds the `follow_mouse=yes/no` switch (default `yes`).
+- v1.3.2 fixes the candidate window staying at the top-left in game: it no longer only intercepts `(0,0)` and overrides every `ImmSetCandidateWindow` / `ImmSetCompositionWindow` coordinate; a 40 ms window timer on the game UI thread keeps refreshing the composition/candidate anchor near the mouse, and a cached game window handle avoids failures when foreground changes.
 
 ## Third-party file notice
 
