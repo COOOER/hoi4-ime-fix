@@ -156,6 +156,7 @@ zig cc -target x86_64-windows-gnu -shared -O2 -nostdlib \
 - v1.3.0 adds mouse-following IME candidate positioning via an `IMM32` IAT hook for `(0,0)` coordinates, adds `ime_position=OK candidate=1 composition=1` to the log, and updates the status text;
 - v1.3.1 renames the data folder from `hoi4_ime_ui_log` to `hoi4_ime_ui`, auto-generates `config.ini`, and adds the `follow_mouse=yes/no` switch (default `yes`).
 - v1.3.2 fixes the candidate window staying at the top-left in game: it no longer only intercepts `(0,0)` and overrides every `ImmSetCandidateWindow` / `ImmSetCompositionWindow` coordinate; a 40 ms window timer on the game UI thread keeps refreshing the composition/candidate anchor near the mouse, and a cached game window handle avoids failures when foreground changes.
+- v1.3.3 fixes the candidate window's Y axis getting stuck after the panel flips above the mouse at the bottom screen edge (X kept following): the edge-avoidance reservation grows from 360x110 to 480x160, keeping the anchor far enough from the work-area bottom so Sogou's IME does not switch internally to "above anchor" mode and then ignore later Y updates; tested at the bottom edge, bottom-right corner, and back in the middle of the screen, with both X and Y following normally.
 
 ## Third-party file notice
 

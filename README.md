@@ -180,6 +180,7 @@ zig cc -target x86_64-windows-gnu -shared -O2 -nostdlib \
 - v1.3.0 新增输入法候选框鼠标定位：通过 `IMM32` IAT Hook 接管 `(0,0)` 坐标，日志新增 `ime_position=OK candidate=1 composition=1`，状态文案新增“候选框跟随鼠标已启用”；
 - v1.3.1 将数据目录由 `hoi4_ime_ui_log` 改为 `hoi4_ime_ui`，自动生成 `config.ini`，支持用 `follow_mouse=yes/no` 开关候选框跟随鼠标（默认 `yes`）。
 - v1.3.2 修复候选框在游戏内仍停在左上角：不再只拦截 `(0,0)`，改为接管所有 `ImmSetCandidateWindow` / `ImmSetCompositionWindow` 坐标；新增游戏 UI 线程 40ms 窗口定时器持续把组字窗/候选窗更新到鼠标附近，并用缓存窗口句柄避免前台切换时定位失败。
+- v1.3.3 修复候选框在屏幕底部边缘翻到鼠标上方后 Y 轴卡住不跟随、X 轴仍跟随的问题：边缘避让预留空间由 360×110 增大到 480×160，让锚点与工作区底边保留足够距离，避免搜狗输入法内部切换为“锚点上方”模式后忽略后续 Y 坐标更新；实测鼠标在屏幕底部、右下角以及回到屏幕中部时 X/Y 轴均正常跟随。
 
 ## 第三方文件声明
 

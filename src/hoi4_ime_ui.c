@@ -139,6 +139,13 @@ enum {
 #define LOG_DIRECTORY_NAME L"hoi4_ime_ui"
 #define LOG_FILE_NAME L"hoi4_ime_ui.log"
 #define CONFIG_FILE_NAME L"config.ini"
+/* Reserved candidate panel size when keeping it away from work-area edges.
+ * Sogou's panel is wider than 360px (about 440px) and needs bottom clearance:
+ * if the anchor is left too close to the bottom edge, Sogou internally flips
+ * the panel above the anchor once, then ignores later Y updates (Y sticks
+ * while X keeps following). Keeping enough clearance avoids that state. */
+#define CANDIDATE_SAFE_WIDTH 480
+#define CANDIDATE_SAFE_HEIGHT 160
 #define GENERIC_READ_VALUE 0x80000000u
 
 typedef void (*FarProc)(void);
@@ -409,9 +416,9 @@ static int compute_ime_anchor(void *window, POINT *client_out, POINT *screen_out
                     LONG right = info.rcWork.right - 8;
                     LONG bottom = info.rcWork.bottom - 8;
 
-                    /* Keep the 360x110 candidate area near the cursor. */
-                    if (screen.x + 360 > right) screen.x = cursor.x - 360;
-                    if (screen.y + 110 > bottom) screen.y = cursor.y - 110;
+                    /* Keep the candidate area near the cursor. */
+                    if (screen.x + CANDIDATE_SAFE_WIDTH > right) screen.x = cursor.x - CANDIDATE_SAFE_WIDTH;
+                    if (screen.y + CANDIDATE_SAFE_HEIGHT > bottom) screen.y = cursor.y - CANDIDATE_SAFE_HEIGHT;
                     if (screen.x < left) screen.x = left;
                     if (screen.y < top) screen.y = top;
                     if (screen.x > right) screen.x = right;
