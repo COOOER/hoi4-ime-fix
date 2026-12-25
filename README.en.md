@@ -15,8 +15,7 @@ When playing the vanilla game with Chinese input, text can be typed but the cand
 - Completely fixes the missing IME candidate window;
 - The candidate window follows the mouse cursor in both the main menu and in-game text fields (no longer stuck at the top-left `0,0`);
 - Works in fullscreen, borderless windowed, and windowed modes;
-- Microsoft IME (Pinyin) works;
-- Third-party IMEs work (tested with Sogou only);
+- Microsoft IME (Pinyin) and third-party IMEs work (both Microsoft IME and Sogou were tested to follow the mouse);
 - The IME window stays visible when switching input methods;
 - Writes a self-check log after startup, recording whether the plugin loaded and whether the environment variable took effect;
 - Shows as `OK` when used with `hoi4_plugin_doctor.dll` (Plugin Status);
@@ -61,6 +60,13 @@ follow_mouse=yes
 - `yes`: enable mouse-following candidate positioning (default);
 - `no`: disable mouse-following positioning while keeping the candidate window shown by `SDL_IME_SHOW_UI=1`;
 - Restart the game after editing. A missing file, read failure, or missing key falls back to `yes`.
+
+## Performance impact
+
+- The watcher thread checks the foreground window every 150 ms (~6–7 times/s); once the game window is found, it attaches a 40 ms `WM_TIMER` on the game UI thread (~25 times/s).
+- Each tick only performs lightweight system calls such as `GetCursorPos`, `GetClientRect`, `ScreenToClient`, `ImmGetContext/ImmReleaseContext` and a coordinate comparison; `ImmSetCompositionWindow` / `ImmSetCandidateWindow` are called only when the mouse moves more than 3 px.
+- No rendering, GPU usage, file I/O, network access or dynamic memory allocation; `WM_TIMER` is a low-priority message, so it is only delayed when the UI thread is busy and never piles up.
+- At a few to tens of microseconds per tick, ~25 ticks/s amount to less than 0.1% of one CPU core, so the impact on frame rate and game performance is negligible. If mouse-following is not needed, set `follow_mouse=no` in `plugins\hoi4_ime_ui\config.ini` and restart; the timer and coordinate hook will not be installed.
 
 ## Self-check log
 
